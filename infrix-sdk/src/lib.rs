@@ -256,6 +256,21 @@ mod host {
         pub fn host_env_code_hash(url_ptr: *const u8, url_len: u32, output_ptr: *mut u8) -> i32;
         pub fn host_env_call_info(output_ptr: *mut u8) -> i32;
         pub fn host_env_tx_info(output_ptr: *mut u8) -> i32;
+        pub fn host_authority_signers(
+            url_ptr: *const u8,
+            url_len: u32,
+            output_ptr: *mut u8,
+            output_cap: u32,
+        ) -> i32;
+        pub fn host_authority_is_contract(url_ptr: *const u8, url_len: u32) -> i32;
+        pub fn host_l0_get_data_range(
+            url_ptr: *const u8,
+            url_len: u32,
+            start: u64,
+            count: u64,
+            output_ptr: *mut u8,
+            output_cap: u32,
+        ) -> i32;
         pub fn host_account_record(
             url_ptr: *const u8,
             url_len: u32,
@@ -724,6 +739,32 @@ mod host {
     pub unsafe fn host_env_tx_info(_output_ptr: *mut u8) -> i32 {
         0
     }
+    /// The native double holds no accounts: AccountNotFound.
+    pub unsafe fn host_authority_signers(
+        _url_ptr: *const u8,
+        _url_len: u32,
+        _output_ptr: *mut u8,
+        _output_cap: u32,
+    ) -> i32 {
+        -6
+    }
+
+    /// The native double holds no accounts, so the contract is an authority of none.
+    pub unsafe fn host_authority_is_contract(_url_ptr: *const u8, _url_len: u32) -> i32 {
+        0
+    }
+
+    pub unsafe fn host_l0_get_data_range(
+        _url_ptr: *const u8,
+        _url_len: u32,
+        _start: u64,
+        _count: u64,
+        _output_ptr: *mut u8,
+        _output_cap: u32,
+    ) -> i32 {
+        -6
+    }
+
     /// The native double holds no accounts: AccountNotFound.
     pub unsafe fn host_account_record(
         _url_ptr: *const u8,
@@ -1450,6 +1491,75 @@ pub mod env {
 pub mod l0 {
     use super::*;
 
+    /// A key page's signers and thresholds as JSON: `signers` (each
+    /// `publicKeyHash`, `delegate`, `lastUsedOn`), `acceptThreshold`,
+    /// `rejectThreshold`, `responseThreshold`. Needs `account:read` and the
+    /// page in `token_account_scopes`.
+    #[cfg(feature = "alloc")]
+    pub fn key_page_signers_json(page: &Address) -> Result<alloc::vec::Vec<u8>, Error> {
+        let url_bytes = page.as_bytes();
+        let mut buffer = alloc::vec![0u8; 65536];
+        let len = unsafe {
+            host::host_authority_signers(
+                url_bytes.as_ptr(),
+                url_bytes.len() as u32,
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+            )
+        };
+        record_result(len, buffer)
+    }
+
+    /// Whether this contract is an authority of the account. Needs
+    /// `account:read`.
+    pub fn contract_is_authority(url: &Address) -> Result<bool, Error> {
+        let url_bytes = url.as_bytes();
+        let answer = unsafe {
+            host::host_authority_is_contract(url_bytes.as_ptr(), url_bytes.len() as u32)
+        };
+        if answer < 0 {
+            return Err(Error::from_result_code(answer).unwrap_or(Error::Unknown));
+        }
+        Ok(answer == 1)
+    }
+
+    /// A data account's entries from index `start`, at most `count` (and at
+    /// most 100), as JSON: `start` and `entries`, each a list of hex data
+    /// parts. Needs `data:read`.
+    #[cfg(feature = "alloc")]
+    pub fn data_range_json(
+        url: &Address,
+        start: u64,
+        count: u64,
+    ) -> Result<alloc::vec::Vec<u8>, Error> {
+        let url_bytes = url.as_bytes();
+        let mut buffer = alloc::vec![0u8; 65536];
+        let len = unsafe {
+            host::host_l0_get_data_range(
+                url_bytes.as_ptr(),
+                url_bytes.len() as u32,
+                start,
+                count,
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+            )
+        };
+        record_result(len, buffer)
+    }
+
+    /// The written length as the record, or the refusal the host named.
+    #[cfg(feature = "alloc")]
+    fn record_result(
+        len: i32,
+        mut buffer: alloc::vec::Vec<u8>,
+    ) -> Result<alloc::vec::Vec<u8>, Error> {
+        if len < 0 {
+            return Err(Error::from_result_code(len).unwrap_or(Error::Unknown));
+        }
+        buffer.truncate(len as usize);
+        Ok(buffer)
+    }
+
     /// The account at `url` as the network holds it, decoded by its type, as
     /// JSON: `type` and `url`, then that type's fields (a key page's `keys` and
     /// thresholds, a token account's `tokenUrl` and `balance`, ...).
@@ -1469,11 +1579,7 @@ pub mod l0 {
                 buffer.len() as u32,
             )
         };
-        if len < 0 {
-            return Err(Error::from_result_code(len).unwrap_or(Error::Unknown));
-        }
-        buffer.truncate(len as usize);
-        Ok(buffer)
+        record_result(len, buffer)
     }
 
     /// Account types for L0 accounts
