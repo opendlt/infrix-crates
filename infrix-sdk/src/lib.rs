@@ -256,6 +256,12 @@ mod host {
         pub fn host_env_code_hash(url_ptr: *const u8, url_len: u32, output_ptr: *mut u8) -> i32;
         pub fn host_env_call_info(output_ptr: *mut u8) -> i32;
         pub fn host_env_tx_info(output_ptr: *mut u8) -> i32;
+        pub fn host_account_record(
+            url_ptr: *const u8,
+            url_len: u32,
+            output_ptr: *mut u8,
+            output_cap: u32,
+        ) -> i32;
 
         // Storage slot arithmetic
         pub fn host_storage_slot(
@@ -717,6 +723,15 @@ mod host {
 
     pub unsafe fn host_env_tx_info(_output_ptr: *mut u8) -> i32 {
         0
+    }
+    /// The native double holds no accounts: AccountNotFound.
+    pub unsafe fn host_account_record(
+        _url_ptr: *const u8,
+        _url_len: u32,
+        _output_ptr: *mut u8,
+        _output_cap: u32,
+    ) -> i32 {
+        -6
     }
 
     pub unsafe fn host_storage_slot(
@@ -1434,6 +1449,32 @@ pub mod env {
 /// Accumulate L0 (Layer 0) operations
 pub mod l0 {
     use super::*;
+
+    /// The account at `url` as the network holds it, decoded by its type, as
+    /// JSON: `type` and `url`, then that type's fields (a key page's `keys` and
+    /// thresholds, a token account's `tokenUrl` and `balance`, ...).
+    ///
+    /// Needs `account:read`, and a `token_account_scopes` entry for any account
+    /// but the contract's own. `Err(Error::AccountNotFound)` when the network
+    /// holds no such account.
+    #[cfg(feature = "alloc")]
+    pub fn account_record_json(url: &Address) -> Result<alloc::vec::Vec<u8>, Error> {
+        let url_bytes = url.as_bytes();
+        let mut buffer = alloc::vec![0u8; 65536];
+        let len = unsafe {
+            host::host_account_record(
+                url_bytes.as_ptr(),
+                url_bytes.len() as u32,
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+            )
+        };
+        if len < 0 {
+            return Err(Error::from_result_code(len).unwrap_or(Error::Unknown));
+        }
+        buffer.truncate(len as usize);
+        Ok(buffer)
+    }
 
     /// Account types for L0 accounts
     #[repr(u8)]
