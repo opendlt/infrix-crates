@@ -248,6 +248,23 @@ mod host {
         pub fn host_env_value(output_ptr: *mut u8) -> i32;
         pub fn host_env_gas_remaining() -> u64;
         pub fn host_env_tx_hash(output_ptr: *mut u8) -> i32;
+        pub fn host_env_call_depth() -> i32;
+        pub fn host_env_is_read_only() -> i32;
+        pub fn host_env_gas_used() -> u64;
+        pub fn host_env_gas_limit() -> u64;
+        pub fn host_env_code_size(url_ptr: *const u8, url_len: u32) -> i64;
+        pub fn host_env_code_hash(url_ptr: *const u8, url_len: u32, output_ptr: *mut u8) -> i32;
+        pub fn host_env_call_info(output_ptr: *mut u8) -> i32;
+        pub fn host_env_tx_info(output_ptr: *mut u8) -> i32;
+
+        // Storage slot arithmetic
+        pub fn host_storage_slot(
+            base_ptr: *const u8,
+            key_ptr: *const u8,
+            key_len: u32,
+            output_ptr: *mut u8,
+        ) -> i32;
+        pub fn host_storage_slot_array(base_ptr: *const u8, index: u64, output_ptr: *mut u8) -> i32;
         // True only when the host attached a complete intent + plan-step
         // context. A `#[governed]` wrapper must submit a child intent outside
         // that context; treating a missing probe as true would bypass it.
@@ -665,6 +682,77 @@ mod host {
         32
     }
 
+    // The native double runs one top-level, writable call with no deployed code.
+    pub unsafe fn host_env_call_depth() -> i32 {
+        0
+    }
+
+    pub unsafe fn host_env_is_read_only() -> i32 {
+        0
+    }
+
+    pub unsafe fn host_env_gas_used() -> u64 {
+        0
+    }
+
+    pub unsafe fn host_env_gas_limit() -> u64 {
+        1_000_000
+    }
+
+    pub unsafe fn host_env_code_size(_url_ptr: *const u8, _url_len: u32) -> i64 {
+        0
+    }
+
+    pub unsafe fn host_env_code_hash(
+        _url_ptr: *const u8,
+        _url_len: u32,
+        _output_ptr: *mut u8,
+    ) -> i32 {
+        0
+    }
+
+    pub unsafe fn host_env_call_info(_output_ptr: *mut u8) -> i32 {
+        0
+    }
+
+    pub unsafe fn host_env_tx_info(_output_ptr: *mut u8) -> i32 {
+        0
+    }
+
+    pub unsafe fn host_storage_slot(
+        base_ptr: *const u8,
+        key_ptr: *const u8,
+        key_len: u32,
+        output_ptr: *mut u8,
+    ) -> i32 {
+        if key_len > 256 {
+            return -1;
+        }
+        let mut hasher = Keccak256::new();
+        hasher.update(core::slice::from_raw_parts(key_ptr, key_len as usize));
+        hasher.update(core::slice::from_raw_parts(base_ptr, 32));
+        let digest = hasher.finalize();
+        core::ptr::copy_nonoverlapping(digest.as_ptr(), output_ptr, 32);
+        32
+    }
+
+    pub unsafe fn host_storage_slot_array(
+        base_ptr: *const u8,
+        index: u64,
+        output_ptr: *mut u8,
+    ) -> i32 {
+        let mut slot = [0u8; 32];
+        slot.copy_from_slice(&Keccak256::digest(core::slice::from_raw_parts(base_ptr, 32)));
+        let mut add = index as u128;
+        for byte in slot.iter_mut().rev() {
+            add += *byte as u128;
+            *byte = add as u8;
+            add >>= 8;
+        }
+        core::ptr::copy_nonoverlapping(slot.as_ptr(), output_ptr, 32);
+        32
+    }
+
     pub unsafe fn host_l0_get_account(
         _url_ptr: *const u8,
         _url_len: u32,
@@ -982,6 +1070,27 @@ pub mod storage {
     /// Maximum storage value size
     pub const MAX_VALUE_SIZE: usize = 65536;
 
+    /// The slot of a mapping entry: keccak256(key, base), Solidity's layout. `None` for a key longer
+    /// than a storage key may be. Needs the hashing capability.
+    pub fn mapping_slot(base: &[u8; 32], key: &[u8]) -> Option<[u8; 32]> {
+        let mut slot = [0u8; 32];
+        let n = unsafe {
+            host::host_storage_slot(base.as_ptr(), key.as_ptr(), key.len() as u32, slot.as_mut_ptr())
+        };
+        if n == 32 {
+            Some(slot)
+        } else {
+            None
+        }
+    }
+
+    /// The slot of an array element: keccak256(base) + index. Needs the hashing capability.
+    pub fn array_slot(base: &[u8; 32], index: u64) -> [u8; 32] {
+        let mut slot = [0u8; 32];
+        let _ = unsafe { host::host_storage_slot_array(base.as_ptr(), index, slot.as_mut_ptr()) };
+        slot
+    }
+
     /// Get a value from storage
     ///
     /// Returns `None` if the key doesn't exist.
@@ -1208,6 +1317,72 @@ pub mod env {
         let _ = unsafe { host::host_env_tx_hash(buffer.as_mut_ptr()) };
         Hash(buffer)
     }
+
+    /// How deep the current call stands: 0 for the called contract, one more per nested call.
+    pub fn call_depth() -> u32 {
+        unsafe { host::host_env_call_depth() as u32 }
+    }
+
+    /// True when this frame may not write.
+    pub fn is_read_only() -> bool {
+        unsafe { host::host_env_is_read_only() != 0 }
+    }
+
+    /// Gas consumed so far.
+    pub fn gas_used() -> u64 {
+        unsafe { host::host_env_gas_used() }
+    }
+
+    /// The gas limit of this execution.
+    pub fn gas_limit() -> u64 {
+        unsafe { host::host_env_gas_limit() }
+    }
+
+    /// The size of the code `address` holds, or `None` for a malformed address. 0 means it holds none.
+    /// Needs the account-read capability.
+    pub fn code_size(address: &[u8]) -> Option<u64> {
+        let size = unsafe { host::host_env_code_size(address.as_ptr(), address.len() as u32) };
+        if size < 0 {
+            None
+        } else {
+            Some(size as u64)
+        }
+    }
+
+    /// The hash of the code `address` holds, or `None` when it holds none or the address is malformed.
+    /// Needs the account-read capability.
+    pub fn code_hash(address: &[u8]) -> Option<Hash> {
+        let mut buffer = [0u8; 32];
+        let n = unsafe {
+            host::host_env_code_hash(address.as_ptr(), address.len() as u32, buffer.as_mut_ptr())
+        };
+        if n == 32 {
+            Some(Hash(buffer))
+        } else {
+            None
+        }
+    }
+
+    /// The call record as JSON: contract, caller, origin, value, callDepth, readOnly.
+    #[cfg(feature = "alloc")]
+    pub fn call_info_json() -> alloc::vec::Vec<u8> {
+        let mut buffer = alloc::vec![0u8; MAX_RECORD_SIZE];
+        let len = unsafe { host::host_env_call_info(buffer.as_mut_ptr()) };
+        buffer.truncate(len.max(0) as usize);
+        buffer
+    }
+
+    /// The transaction record as JSON: hash, origin, gasLimit, value.
+    #[cfg(feature = "alloc")]
+    pub fn tx_info_json() -> alloc::vec::Vec<u8> {
+        let mut buffer = alloc::vec![0u8; MAX_RECORD_SIZE];
+        let len = unsafe { host::host_env_tx_info(buffer.as_mut_ptr()) };
+        buffer.truncate(len.max(0) as usize);
+        buffer
+    }
+
+    /// The largest environment record the host writes.
+    pub const MAX_RECORD_SIZE: usize = 4096;
 
     /// Get the full execution context
     pub fn context() -> Context {
