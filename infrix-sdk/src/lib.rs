@@ -248,6 +248,44 @@ mod host {
         pub fn host_env_value(output_ptr: *mut u8) -> i32;
         pub fn host_env_gas_remaining() -> u64;
         pub fn host_env_tx_hash(output_ptr: *mut u8) -> i32;
+        pub fn host_env_call_depth() -> i32;
+        pub fn host_env_is_read_only() -> i32;
+        pub fn host_env_gas_used() -> u64;
+        pub fn host_env_gas_limit() -> u64;
+        pub fn host_env_code_size(url_ptr: *const u8, url_len: u32) -> i64;
+        pub fn host_env_code_hash(url_ptr: *const u8, url_len: u32, output_ptr: *mut u8) -> i32;
+        pub fn host_env_call_info(output_ptr: *mut u8) -> i32;
+        pub fn host_env_tx_info(output_ptr: *mut u8) -> i32;
+        pub fn host_authority_signers(
+            url_ptr: *const u8,
+            url_len: u32,
+            output_ptr: *mut u8,
+            output_cap: u32,
+        ) -> i32;
+        pub fn host_authority_is_contract(url_ptr: *const u8, url_len: u32) -> i32;
+        pub fn host_l0_get_data_range(
+            url_ptr: *const u8,
+            url_len: u32,
+            start: u64,
+            count: u64,
+            output_ptr: *mut u8,
+            output_cap: u32,
+        ) -> i32;
+        pub fn host_account_record(
+            url_ptr: *const u8,
+            url_len: u32,
+            output_ptr: *mut u8,
+            output_cap: u32,
+        ) -> i32;
+
+        // Storage slot arithmetic
+        pub fn host_storage_slot(
+            base_ptr: *const u8,
+            key_ptr: *const u8,
+            key_len: u32,
+            output_ptr: *mut u8,
+        ) -> i32;
+        pub fn host_storage_slot_array(base_ptr: *const u8, index: u64, output_ptr: *mut u8) -> i32;
         // True only when the host attached a complete intent + plan-step
         // context. A `#[governed]` wrapper must submit a child intent outside
         // that context; treating a missing probe as true would bypass it.
@@ -665,6 +703,112 @@ mod host {
         32
     }
 
+    // The native double runs one top-level, writable call with no deployed code.
+    pub unsafe fn host_env_call_depth() -> i32 {
+        0
+    }
+
+    pub unsafe fn host_env_is_read_only() -> i32 {
+        0
+    }
+
+    pub unsafe fn host_env_gas_used() -> u64 {
+        0
+    }
+
+    pub unsafe fn host_env_gas_limit() -> u64 {
+        1_000_000
+    }
+
+    pub unsafe fn host_env_code_size(_url_ptr: *const u8, _url_len: u32) -> i64 {
+        0
+    }
+
+    pub unsafe fn host_env_code_hash(
+        _url_ptr: *const u8,
+        _url_len: u32,
+        _output_ptr: *mut u8,
+    ) -> i32 {
+        0
+    }
+
+    pub unsafe fn host_env_call_info(_output_ptr: *mut u8) -> i32 {
+        0
+    }
+
+    pub unsafe fn host_env_tx_info(_output_ptr: *mut u8) -> i32 {
+        0
+    }
+    /// The native double holds no accounts: AccountNotFound.
+    pub unsafe fn host_authority_signers(
+        _url_ptr: *const u8,
+        _url_len: u32,
+        _output_ptr: *mut u8,
+        _output_cap: u32,
+    ) -> i32 {
+        -6
+    }
+
+    /// The native double holds no accounts, so the contract is an authority of none.
+    pub unsafe fn host_authority_is_contract(_url_ptr: *const u8, _url_len: u32) -> i32 {
+        0
+    }
+
+    pub unsafe fn host_l0_get_data_range(
+        _url_ptr: *const u8,
+        _url_len: u32,
+        _start: u64,
+        _count: u64,
+        _output_ptr: *mut u8,
+        _output_cap: u32,
+    ) -> i32 {
+        -6
+    }
+
+    /// The native double holds no accounts: AccountNotFound.
+    pub unsafe fn host_account_record(
+        _url_ptr: *const u8,
+        _url_len: u32,
+        _output_ptr: *mut u8,
+        _output_cap: u32,
+    ) -> i32 {
+        -6
+    }
+
+    pub unsafe fn host_storage_slot(
+        base_ptr: *const u8,
+        key_ptr: *const u8,
+        key_len: u32,
+        output_ptr: *mut u8,
+    ) -> i32 {
+        if key_len > 256 {
+            return -1;
+        }
+        let mut hasher = Keccak256::new();
+        hasher.update(core::slice::from_raw_parts(key_ptr, key_len as usize));
+        hasher.update(core::slice::from_raw_parts(base_ptr, 32));
+        let digest = hasher.finalize();
+        core::ptr::copy_nonoverlapping(digest.as_ptr(), output_ptr, 32);
+        32
+    }
+
+    pub unsafe fn host_storage_slot_array(
+        base_ptr: *const u8,
+        index: u64,
+        output_ptr: *mut u8,
+    ) -> i32 {
+        let mut slot = [0u8; 32];
+        slot.copy_from_slice(&Keccak256::digest(core::slice::from_raw_parts(base_ptr, 32)));
+        let mut add = index as u128;
+        for byte in slot.iter_mut().rev() {
+            add += *byte as u128;
+            *byte = add as u8;
+            add >>= 8;
+        }
+        core::ptr::copy_nonoverlapping(slot.as_ptr(), output_ptr, 32);
+        32
+    }
+
     pub unsafe fn host_l0_get_account(
         _url_ptr: *const u8,
         _url_len: u32,
@@ -982,6 +1126,27 @@ pub mod storage {
     /// Maximum storage value size
     pub const MAX_VALUE_SIZE: usize = 65536;
 
+    /// The slot of a mapping entry: keccak256(key, base), Solidity's layout. `None` for a key longer
+    /// than a storage key may be. Needs the hashing capability.
+    pub fn mapping_slot(base: &[u8; 32], key: &[u8]) -> Option<[u8; 32]> {
+        let mut slot = [0u8; 32];
+        let n = unsafe {
+            host::host_storage_slot(base.as_ptr(), key.as_ptr(), key.len() as u32, slot.as_mut_ptr())
+        };
+        if n == 32 {
+            Some(slot)
+        } else {
+            None
+        }
+    }
+
+    /// The slot of an array element: keccak256(base) + index. Needs the hashing capability.
+    pub fn array_slot(base: &[u8; 32], index: u64) -> [u8; 32] {
+        let mut slot = [0u8; 32];
+        let _ = unsafe { host::host_storage_slot_array(base.as_ptr(), index, slot.as_mut_ptr()) };
+        slot
+    }
+
     /// Get a value from storage
     ///
     /// Returns `None` if the key doesn't exist.
@@ -1209,6 +1374,72 @@ pub mod env {
         Hash(buffer)
     }
 
+    /// How deep the current call stands: 0 for the called contract, one more per nested call.
+    pub fn call_depth() -> u32 {
+        unsafe { host::host_env_call_depth() as u32 }
+    }
+
+    /// True when this frame may not write.
+    pub fn is_read_only() -> bool {
+        unsafe { host::host_env_is_read_only() != 0 }
+    }
+
+    /// Gas consumed so far.
+    pub fn gas_used() -> u64 {
+        unsafe { host::host_env_gas_used() }
+    }
+
+    /// The gas limit of this execution.
+    pub fn gas_limit() -> u64 {
+        unsafe { host::host_env_gas_limit() }
+    }
+
+    /// The size of the code `address` holds, or `None` for a malformed address. 0 means it holds none.
+    /// Needs the account-read capability.
+    pub fn code_size(address: &[u8]) -> Option<u64> {
+        let size = unsafe { host::host_env_code_size(address.as_ptr(), address.len() as u32) };
+        if size < 0 {
+            None
+        } else {
+            Some(size as u64)
+        }
+    }
+
+    /// The hash of the code `address` holds, or `None` when it holds none or the address is malformed.
+    /// Needs the account-read capability.
+    pub fn code_hash(address: &[u8]) -> Option<Hash> {
+        let mut buffer = [0u8; 32];
+        let n = unsafe {
+            host::host_env_code_hash(address.as_ptr(), address.len() as u32, buffer.as_mut_ptr())
+        };
+        if n == 32 {
+            Some(Hash(buffer))
+        } else {
+            None
+        }
+    }
+
+    /// The call record as JSON: contract, caller, origin, value, callDepth, readOnly.
+    #[cfg(feature = "alloc")]
+    pub fn call_info_json() -> alloc::vec::Vec<u8> {
+        let mut buffer = alloc::vec![0u8; MAX_RECORD_SIZE];
+        let len = unsafe { host::host_env_call_info(buffer.as_mut_ptr()) };
+        buffer.truncate(len.max(0) as usize);
+        buffer
+    }
+
+    /// The transaction record as JSON: hash, origin, gasLimit, value.
+    #[cfg(feature = "alloc")]
+    pub fn tx_info_json() -> alloc::vec::Vec<u8> {
+        let mut buffer = alloc::vec![0u8; MAX_RECORD_SIZE];
+        let len = unsafe { host::host_env_tx_info(buffer.as_mut_ptr()) };
+        buffer.truncate(len.max(0) as usize);
+        buffer
+    }
+
+    /// The largest environment record the host writes.
+    pub const MAX_RECORD_SIZE: usize = 4096;
+
     /// Get the full execution context
     pub fn context() -> Context {
         Context {
@@ -1259,6 +1490,97 @@ pub mod env {
 /// Accumulate L0 (Layer 0) operations
 pub mod l0 {
     use super::*;
+
+    /// A key page's signers and thresholds as JSON: `signers` (each
+    /// `publicKeyHash`, `delegate`, `lastUsedOn`), `acceptThreshold`,
+    /// `rejectThreshold`, `responseThreshold`. Needs `account:read` and the
+    /// page in `token_account_scopes`.
+    #[cfg(feature = "alloc")]
+    pub fn key_page_signers_json(page: &Address) -> Result<alloc::vec::Vec<u8>, Error> {
+        let url_bytes = page.as_bytes();
+        let mut buffer = alloc::vec![0u8; 65536];
+        let len = unsafe {
+            host::host_authority_signers(
+                url_bytes.as_ptr(),
+                url_bytes.len() as u32,
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+            )
+        };
+        record_result(len, buffer)
+    }
+
+    /// Whether this contract is an authority of the account. Needs
+    /// `account:read`.
+    pub fn contract_is_authority(url: &Address) -> Result<bool, Error> {
+        let url_bytes = url.as_bytes();
+        let answer = unsafe {
+            host::host_authority_is_contract(url_bytes.as_ptr(), url_bytes.len() as u32)
+        };
+        if answer < 0 {
+            return Err(Error::from_result_code(answer).unwrap_or(Error::Unknown));
+        }
+        Ok(answer == 1)
+    }
+
+    /// A data account's entries from index `start`, at most `count` (and at
+    /// most 100), as JSON: `start` and `entries`, each a list of hex data
+    /// parts. Needs `data:read`.
+    #[cfg(feature = "alloc")]
+    pub fn data_range_json(
+        url: &Address,
+        start: u64,
+        count: u64,
+    ) -> Result<alloc::vec::Vec<u8>, Error> {
+        let url_bytes = url.as_bytes();
+        let mut buffer = alloc::vec![0u8; 65536];
+        let len = unsafe {
+            host::host_l0_get_data_range(
+                url_bytes.as_ptr(),
+                url_bytes.len() as u32,
+                start,
+                count,
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+            )
+        };
+        record_result(len, buffer)
+    }
+
+    /// The written length as the record, or the refusal the host named.
+    #[cfg(feature = "alloc")]
+    fn record_result(
+        len: i32,
+        mut buffer: alloc::vec::Vec<u8>,
+    ) -> Result<alloc::vec::Vec<u8>, Error> {
+        if len < 0 {
+            return Err(Error::from_result_code(len).unwrap_or(Error::Unknown));
+        }
+        buffer.truncate(len as usize);
+        Ok(buffer)
+    }
+
+    /// The account at `url` as the network holds it, decoded by its type, as
+    /// JSON: `type` and `url`, then that type's fields (a key page's `keys` and
+    /// thresholds, a token account's `tokenUrl` and `balance`, ...).
+    ///
+    /// Needs `account:read`, and a `token_account_scopes` entry for any account
+    /// but the contract's own. `Err(Error::AccountNotFound)` when the network
+    /// holds no such account.
+    #[cfg(feature = "alloc")]
+    pub fn account_record_json(url: &Address) -> Result<alloc::vec::Vec<u8>, Error> {
+        let url_bytes = url.as_bytes();
+        let mut buffer = alloc::vec![0u8; 65536];
+        let len = unsafe {
+            host::host_account_record(
+                url_bytes.as_ptr(),
+                url_bytes.len() as u32,
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+            )
+        };
+        record_result(len, buffer)
+    }
 
     /// Account types for L0 accounts
     #[repr(u8)]

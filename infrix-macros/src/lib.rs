@@ -975,16 +975,90 @@ fn generate_storage_map(args: StorageMapArgs, input: syn::ItemType) -> syn::Resu
 /// }
 /// ```
 #[proc_macro_attribute]
-pub fn contract_impl(_attr: TokenStream, item: TokenStream) -> TokenStream {
+pub fn contract_impl(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let args = parse_macro_input!(attr as ContractImplArgs);
     let input = parse_macro_input!(item as ItemImpl);
 
-    match generate_contract_impl(input) {
+    match generate_contract_impl(args, input) {
         Ok(tokens) => tokens.into(),
         Err(e) => e.to_compile_error().into(),
     }
 }
 
-fn generate_contract_impl(input: ItemImpl) -> syn::Result<TokenStream2> {
+/// Arguments for `#[contract_impl]`: what the contract's `infrix:manifest`
+/// declares beyond the storage access the generated code itself needs.
+///
+/// - `capabilities("account:read", ...)` - host capabilities the contract's
+///   own code calls
+/// - `token_account_scopes("acc://vault.acme/tokens", "acc://pool.acme*")` -
+///   accounts, besides its own, whose balance, credits, record or code it reads
+///
+/// The node validates both when the contract is deployed and enforces them on
+/// every call.
+#[derive(Default)]
+struct ContractImplArgs {
+    capabilities: Vec<String>,
+    token_account_scopes: Vec<String>,
+}
+
+impl Parse for ContractImplArgs {
+    fn parse(input: ParseStream) -> syn::Result<Self> {
+        let mut args = ContractImplArgs::default();
+        while !input.is_empty() {
+            let ident: Ident = input.parse()?;
+            let list = match ident.to_string().as_str() {
+                "capabilities" => &mut args.capabilities,
+                "token_account_scopes" => &mut args.token_account_scopes,
+                _ => {
+                    return Err(syn::Error::new(
+                        ident.span(),
+                        format!("unknown contract_impl attribute: {}", ident),
+                    ));
+                }
+            };
+            let content;
+            syn::parenthesized!(content in input);
+            let values = Punctuated::<LitStr, Token![,]>::parse_terminated(&content)?;
+            list.extend(values.iter().map(LitStr::value));
+            if input.peek(Token![,]) {
+                input.parse::<Token![,]>()?;
+            }
+        }
+        Ok(args)
+    }
+}
+
+/// The `infrix:manifest` JSON: the storage capabilities the generated code
+/// needs, what the author declared, and the declared account scopes.
+fn build_manifest_json(contract_name: &str, args: &ContractImplArgs) -> String {
+    let mut capabilities = vec!["storage:read", "storage:write", "storage:delete"];
+    for declared in &args.capabilities {
+        if !capabilities.contains(&declared.as_str()) {
+            capabilities.push(declared);
+        }
+    }
+    let quoted: Vec<String> = capabilities
+        .iter()
+        .map(|c| format!("\"{}\"", escape_json(c)))
+        .collect();
+    let mut manifest = format!(
+        "{{\"schema_version\":1,\"contract_name\":\"{}\",\"required_capabilities\":[{}]",
+        escape_json(contract_name),
+        quoted.join(",")
+    );
+    if !args.token_account_scopes.is_empty() {
+        let scopes: Vec<String> = args
+            .token_account_scopes
+            .iter()
+            .map(|s| format!("{{\"url_prefix\":\"{}\"}}", escape_json(s)))
+            .collect();
+        manifest.push_str(&format!(",\"token_account_scopes\":[{}]", scopes.join(",")));
+    }
+    manifest.push('}');
+    manifest
+}
+
+fn generate_contract_impl(args: ContractImplArgs, input: ItemImpl) -> syn::Result<TokenStream2> {
     let self_ty = &input.self_ty;
 
     // Collect function metadata
@@ -1077,7 +1151,7 @@ fn generate_contract_impl(input: ItemImpl) -> syn::Result<TokenStream2> {
         .collect();
 
     // Generate schema section.
-    let schema_section = generate_schema_section(self_ty, &input);
+    let schema_section = generate_schema_section(self_ty, &input, &args);
 
     Ok(quote! {
         #input
@@ -1546,7 +1620,11 @@ fn escape_json(s: &str) -> String {
 
 /// Collects schema metadata from a contract_impl block and generates the
 /// schema JSON + link_section static.
-fn generate_schema_section(self_ty: &Type, input: &ItemImpl) -> TokenStream2 {
+fn generate_schema_section(
+    self_ty: &Type,
+    input: &ItemImpl,
+    args: &ContractImplArgs,
+) -> TokenStream2 {
     let contract_name = quote!(#self_ty).to_string();
     let mut functions = Vec::new();
 
@@ -1619,12 +1697,10 @@ fn generate_schema_section(self_ty: &Type, input: &ItemImpl) -> TokenStream2 {
     // It is what THIS MACRO's own generated code needs: `#[contract]` emits
     // ContractInstance::load / save / delete, and those are storage reads,
     // writes and deletes. A contract that reaches further — token transfers,
-    // L0 writes, external calls — still has to declare that itself, and the
-    // platform will refuse what is not declared.
-    let manifest_json = format!(
-        "{{\"schema_version\":1,\"contract_name\":\"{}\",\"required_capabilities\":[\"storage:read\",\"storage:write\",\"storage:delete\"]}}",
-        escape_json(&contract_name)
-    );
+    // L0 writes, external calls — still has to declare that itself, through
+    // `#[contract_impl(capabilities(..))]`, and the platform will refuse what is
+    // not declared.
+    let manifest_json = build_manifest_json(&contract_name, args);
     let manifest_bytes = manifest_json.as_bytes();
     let manifest_len = manifest_bytes.len();
 
@@ -1663,6 +1739,24 @@ mod tests {
 
         // Same name should give same selector
         assert_eq!(selector1, calculate_selector("transfer"));
+    }
+
+    #[test]
+    fn manifest_declares_storage_and_what_the_author_declared() {
+        let bare: ContractImplArgs = syn::parse_str("").unwrap();
+        assert_eq!(
+            build_manifest_json("Vault", &bare),
+            r#"{"schema_version":1,"contract_name":"Vault","required_capabilities":["storage:read","storage:write","storage:delete"]}"#
+        );
+        let declared: ContractImplArgs = syn::parse_str(
+            r#"capabilities("account:read", "storage:read"), token_account_scopes("acc://pool.acme*")"#,
+        )
+        .unwrap();
+        assert_eq!(
+            build_manifest_json("Vault", &declared),
+            r#"{"schema_version":1,"contract_name":"Vault","required_capabilities":["storage:read","storage:write","storage:delete","account:read"],"token_account_scopes":[{"url_prefix":"acc://pool.acme*"}]}"#
+        );
+        assert!(syn::parse_str::<ContractImplArgs>(r#"scopes("x")"#).is_err());
     }
 
     #[test]
