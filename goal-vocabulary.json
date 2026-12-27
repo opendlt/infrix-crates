@@ -78,7 +78,7 @@
     {"goal":"SWARM_JOIN","class":"system","required":[["swarmId"],["alias"],["address"]],"refusedKeys":[]},
     {"goal":"SYSTEM_ANCHOR_PERIODIC","class":"system","required":[["artifactType"]],"refusedKeys":[]},
     {"goal":"TRUST_FRESHNESS_SWEEP","class":"system","required":[],"refusedKeys":[]},
-    {"goal":"TRUST_PROFILE_CREATE","class":"system","required":[["profileId"],["domain"],["proofType"],["trustAssumption"]],"refusedKeys":["trustProfileId"]},
+    {"goal":"TRUST_PROFILE_CREATE","class":"system","required":[["profileId"],["domain"],["dependencyRef"],["proofType"],["trustAssumption"]],"refusedKeys":["trustProfileId"]},
     {"goal":"TRUST_PROFILE_UPDATE","class":"system","required":[["profileId"],["state","bridgeValidators"]],"refusedKeys":["trustProfileId"]},
     {"goal":"VAULT_CREATE","class":"system","required":[["vaultType"],["ownerDid"]],"refusedKeys":["owner"]},
     {"goal":"VERIFIER_RUN","class":"system","required":[["verifierId"],["proofType"],["trustProfileId"]],"refusedKeys":[]},
