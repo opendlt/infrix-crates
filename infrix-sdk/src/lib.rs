@@ -285,7 +285,8 @@ mod host {
             key_len: u32,
             output_ptr: *mut u8,
         ) -> i32;
-        pub fn host_storage_slot_array(base_ptr: *const u8, index: u64, output_ptr: *mut u8) -> i32;
+        pub fn host_storage_slot_array(base_ptr: *const u8, index: u64, output_ptr: *mut u8)
+            -> i32;
         // True only when the host attached a complete intent + plan-step
         // context. A `#[governed]` wrapper must submit a child intent outside
         // that context; treating a missing probe as true would bypass it.
@@ -315,6 +316,83 @@ mod host {
             amount_ptr: *const u8,
         ) -> i32;
         pub fn host_l0_burn_credits(url_ptr: *const u8, url_len: u32, amount: u64) -> i32;
+
+        // Queued writes: each becomes a governed child intent once the call has succeeded
+        pub fn host_data_write(
+            url_ptr: *const u8,
+            url_len: u32,
+            parts_ptr: *const u8,
+            parts_len: u32,
+            memo_ptr: *const u8,
+            memo_len: u32,
+            scratch: u32,
+        ) -> i32;
+        pub fn host_data_write_to(
+            from_ptr: *const u8,
+            from_len: u32,
+            to_ptr: *const u8,
+            to_len: u32,
+            parts_ptr: *const u8,
+            parts_len: u32,
+        ) -> i32;
+        pub fn host_data_create_lite(
+            parts_ptr: *const u8,
+            parts_len: u32,
+            out_ptr: *mut u8,
+            out_max: u32,
+        ) -> i32;
+        pub fn host_account_create_token(
+            url_ptr: *const u8,
+            url_len: u32,
+            token_ptr: *const u8,
+            token_len: u32,
+            authorities_ptr: *const u8,
+            authorities_len: u32,
+        ) -> i32;
+        pub fn host_account_create_data(
+            url_ptr: *const u8,
+            url_len: u32,
+            authorities_ptr: *const u8,
+            authorities_len: u32,
+        ) -> i32;
+        pub fn host_authority_add(
+            url_ptr: *const u8,
+            url_len: u32,
+            authority_ptr: *const u8,
+            authority_len: u32,
+        ) -> i32;
+        pub fn host_authority_remove(
+            url_ptr: *const u8,
+            url_len: u32,
+            authority_ptr: *const u8,
+            authority_len: u32,
+        ) -> i32;
+        pub fn host_key_page_add_key(
+            page_ptr: *const u8,
+            page_len: u32,
+            key_hash_ptr: *const u8,
+            delegate_ptr: *const u8,
+            delegate_len: u32,
+        ) -> i32;
+        pub fn host_key_page_set_delegate(
+            page_ptr: *const u8,
+            page_len: u32,
+            key_hash_ptr: *const u8,
+            delegate_ptr: *const u8,
+            delegate_len: u32,
+        ) -> i32;
+        pub fn host_key_page_remove_key(
+            page_ptr: *const u8,
+            page_len: u32,
+            key_hash_ptr: *const u8,
+        ) -> i32;
+        pub fn host_key_page_set_thresholds(
+            page_ptr: *const u8,
+            page_len: u32,
+            accept: u64,
+            reject: u64,
+            response: u64,
+        ) -> i32;
 
         // L0 Authority Operations
         pub fn host_l0_get_authority(url_ptr: *const u8, url_len: u32, output_ptr: *mut u8) -> i32;
@@ -639,7 +717,8 @@ mod host {
             let goal = core::slice::from_raw_parts(goal_type_ptr, goal_type_len as usize);
             let params = core::slice::from_raw_parts(params_ptr, params_len as usize);
             LAST_INTENT_SUBMISSION.with(|last| {
-                *last.borrow_mut() = Some((String::from_utf8_lossy(goal).into_owned(), params.to_vec()));
+                *last.borrow_mut() =
+                    Some((String::from_utf8_lossy(goal).into_owned(), params.to_vec()));
             });
         }
         #[cfg(not(feature = "std"))]
@@ -798,7 +877,9 @@ mod host {
         output_ptr: *mut u8,
     ) -> i32 {
         let mut slot = [0u8; 32];
-        slot.copy_from_slice(&Keccak256::digest(core::slice::from_raw_parts(base_ptr, 32)));
+        slot.copy_from_slice(&Keccak256::digest(core::slice::from_raw_parts(
+            base_ptr, 32,
+        )));
         let mut add = index as u128;
         for byte in slot.iter_mut().rev() {
             add += *byte as u128;
@@ -862,6 +943,114 @@ mod host {
     }
 
     pub unsafe fn host_l0_burn_credits(_url_ptr: *const u8, _url_len: u32, _amount: u64) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_data_write(
+        _url_ptr: *const u8,
+        _url_len: u32,
+        _parts_ptr: *const u8,
+        _parts_len: u32,
+        _memo_ptr: *const u8,
+        _memo_len: u32,
+        _scratch: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_data_write_to(
+        _from_ptr: *const u8,
+        _from_len: u32,
+        _to_ptr: *const u8,
+        _to_len: u32,
+        _parts_ptr: *const u8,
+        _parts_len: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_data_create_lite(
+        _parts_ptr: *const u8,
+        _parts_len: u32,
+        _out_ptr: *mut u8,
+        _out_max: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_account_create_token(
+        _url_ptr: *const u8,
+        _url_len: u32,
+        _token_ptr: *const u8,
+        _token_len: u32,
+        _authorities_ptr: *const u8,
+        _authorities_len: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_account_create_data(
+        _url_ptr: *const u8,
+        _url_len: u32,
+        _authorities_ptr: *const u8,
+        _authorities_len: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_authority_add(
+        _url_ptr: *const u8,
+        _url_len: u32,
+        _authority_ptr: *const u8,
+        _authority_len: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_authority_remove(
+        _url_ptr: *const u8,
+        _url_len: u32,
+        _authority_ptr: *const u8,
+        _authority_len: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_key_page_add_key(
+        _page_ptr: *const u8,
+        _page_len: u32,
+        _key_hash_ptr: *const u8,
+        _delegate_ptr: *const u8,
+        _delegate_len: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_key_page_set_delegate(
+        _page_ptr: *const u8,
+        _page_len: u32,
+        _key_hash_ptr: *const u8,
+        _delegate_ptr: *const u8,
+        _delegate_len: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_key_page_remove_key(
+        _page_ptr: *const u8,
+        _page_len: u32,
+        _key_hash_ptr: *const u8,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_key_page_set_thresholds(
+        _page_ptr: *const u8,
+        _page_len: u32,
+        _accept: u64,
+        _reject: u64,
+        _response: u64,
+    ) -> i32 {
         -1
     }
 
@@ -1131,7 +1320,12 @@ pub mod storage {
     pub fn mapping_slot(base: &[u8; 32], key: &[u8]) -> Option<[u8; 32]> {
         let mut slot = [0u8; 32];
         let n = unsafe {
-            host::host_storage_slot(base.as_ptr(), key.as_ptr(), key.len() as u32, slot.as_mut_ptr())
+            host::host_storage_slot(
+                base.as_ptr(),
+                key.as_ptr(),
+                key.len() as u32,
+                slot.as_mut_ptr(),
+            )
         };
         if n == 32 {
             Some(slot)
@@ -1514,9 +1708,8 @@ pub mod l0 {
     /// `account:read`.
     pub fn contract_is_authority(url: &Address) -> Result<bool, Error> {
         let url_bytes = url.as_bytes();
-        let answer = unsafe {
-            host::host_authority_is_contract(url_bytes.as_ptr(), url_bytes.len() as u32)
-        };
+        let answer =
+            unsafe { host::host_authority_is_contract(url_bytes.as_ptr(), url_bytes.len() as u32) };
         if answer < 0 {
             return Err(Error::from_result_code(answer).unwrap_or(Error::Unknown));
         }
@@ -1841,6 +2034,219 @@ pub mod l0 {
         } else {
             Ok(())
         }
+    }
+
+    // The queued writes. Each checks its arguments, this contract's authority and
+    // the price, and QUEUES the write: nothing is written while the contract runs.
+    // Once the whole call has succeeded, each becomes a child intent of this
+    // contract's own, which the governed spine admits, approves and sends to the
+    // network. A call that fails or reverts sends none. `Ok` therefore means
+    // "queued", never "written". An account that is changed or written from must be
+    // governed by this contract's own identity, and the manifest must declare
+    // `intent:submit` and the capability each function names.
+
+    fn queued(code: i32) -> Result<(), Error> {
+        if code < 0 {
+            Err(Error::from_result_code(code).unwrap_or(Error::Unknown))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// One block holding each item as its little-endian u32 length and its bytes.
+    #[cfg(feature = "alloc")]
+    fn list<'a>(items: impl Iterator<Item = &'a [u8]>) -> alloc::vec::Vec<u8> {
+        let mut out = alloc::vec::Vec::new();
+        for item in items {
+            out.extend_from_slice(&(item.len() as u32).to_le_bytes());
+            out.extend_from_slice(item);
+        }
+        out
+    }
+
+    /// Queue one entry of several parts for a data account (`data:write`), with
+    /// an optional memo (`""` for none). `scratch` writes a scratch entry.
+    #[cfg(feature = "alloc")]
+    pub fn queue_data(
+        url: &Address,
+        parts: &[&[u8]],
+        memo: &str,
+        scratch: bool,
+    ) -> Result<(), Error> {
+        let block = list(parts.iter().copied());
+        queued(unsafe {
+            host::host_data_write(
+                url.as_bytes().as_ptr(),
+                url.as_bytes().len() as u32,
+                block.as_ptr(),
+                block.len() as u32,
+                memo.as_ptr(),
+                memo.len() as u32,
+                scratch as u32,
+            )
+        })
+    }
+
+    /// Queue one entry written by `from`, a data account of this contract's, to
+    /// the lite data account `to` (`data:write`).
+    #[cfg(feature = "alloc")]
+    pub fn queue_data_to(from: &Address, to: &Address, parts: &[&[u8]]) -> Result<(), Error> {
+        let block = list(parts.iter().copied());
+        queued(unsafe {
+            host::host_data_write_to(
+                from.as_bytes().as_ptr(),
+                from.as_bytes().len() as u32,
+                to.as_bytes().as_ptr(),
+                to.as_bytes().len() as u32,
+                block.as_ptr(),
+                block.len() as u32,
+            )
+        })
+    }
+
+    /// Queue the first entry of a new lite data account (`data:write`), and
+    /// answer the address it will have. The entry needs at least two parts.
+    #[cfg(feature = "alloc")]
+    pub fn queue_lite_data_account(parts: &[&[u8]]) -> Result<Address, Error> {
+        let block = list(parts.iter().copied());
+        let mut out = [0u8; 70];
+        let len = unsafe {
+            host::host_data_create_lite(
+                block.as_ptr(),
+                block.len() as u32,
+                out.as_mut_ptr(),
+                out.len() as u32,
+            )
+        };
+        queued(len)?;
+        Address::from_bytes(&out[..len as usize]).ok_or(Error::EncodingError)
+    }
+
+    /// Queue the creation of an account for `token` (`account:create`).
+    #[cfg(feature = "alloc")]
+    pub fn queue_token_account(
+        url: &Address,
+        token: &Address,
+        authorities: &[Address],
+    ) -> Result<(), Error> {
+        let block = list(authorities.iter().map(|a| a.as_bytes()));
+        queued(unsafe {
+            host::host_account_create_token(
+                url.as_bytes().as_ptr(),
+                url.as_bytes().len() as u32,
+                token.as_bytes().as_ptr(),
+                token.as_bytes().len() as u32,
+                block.as_ptr(),
+                block.len() as u32,
+            )
+        })
+    }
+
+    /// Queue the creation of a data account (`account:create`).
+    #[cfg(feature = "alloc")]
+    pub fn queue_data_account(url: &Address, authorities: &[Address]) -> Result<(), Error> {
+        let block = list(authorities.iter().map(|a| a.as_bytes()));
+        queued(unsafe {
+            host::host_account_create_data(
+                url.as_bytes().as_ptr(),
+                url.as_bytes().len() as u32,
+                block.as_ptr(),
+                block.len() as u32,
+            )
+        })
+    }
+
+    /// Queue adding an authority to an account (`authority:modify`).
+    pub fn queue_add_authority(url: &Address, authority: &Address) -> Result<(), Error> {
+        queued(unsafe {
+            host::host_authority_add(
+                url.as_bytes().as_ptr(),
+                url.as_bytes().len() as u32,
+                authority.as_bytes().as_ptr(),
+                authority.as_bytes().len() as u32,
+            )
+        })
+    }
+
+    /// Queue removing an authority from an account (`authority:modify`).
+    pub fn queue_remove_authority(url: &Address, authority: &Address) -> Result<(), Error> {
+        queued(unsafe {
+            host::host_authority_remove(
+                url.as_bytes().as_ptr(),
+                url.as_bytes().len() as u32,
+                authority.as_bytes().as_ptr(),
+                authority.as_bytes().len() as u32,
+            )
+        })
+    }
+
+    /// Queue adding a key to a key page by its hash, with the book that may also
+    /// sign for it (`authority:modify`).
+    pub fn queue_add_key(
+        page: &Address,
+        key_hash: &Hash,
+        delegate: Option<&Address>,
+    ) -> Result<(), Error> {
+        let delegate = delegate.map_or(&[][..], |d| d.as_bytes());
+        queued(unsafe {
+            host::host_key_page_add_key(
+                page.as_bytes().as_ptr(),
+                page.as_bytes().len() as u32,
+                key_hash.0.as_ptr(),
+                delegate.as_ptr(),
+                delegate.len() as u32,
+            )
+        })
+    }
+
+    /// Queue setting the delegate of a key's entry; `None` clears it
+    /// (`authority:modify`).
+    pub fn queue_set_key_delegate(
+        page: &Address,
+        key_hash: &Hash,
+        delegate: Option<&Address>,
+    ) -> Result<(), Error> {
+        let delegate = delegate.map_or(&[][..], |d| d.as_bytes());
+        queued(unsafe {
+            host::host_key_page_set_delegate(
+                page.as_bytes().as_ptr(),
+                page.as_bytes().len() as u32,
+                key_hash.0.as_ptr(),
+                delegate.as_ptr(),
+                delegate.len() as u32,
+            )
+        })
+    }
+
+    /// Queue removing a key from a key page (`authority:modify`).
+    pub fn queue_remove_key(page: &Address, key_hash: &Hash) -> Result<(), Error> {
+        queued(unsafe {
+            host::host_key_page_remove_key(
+                page.as_bytes().as_ptr(),
+                page.as_bytes().len() as u32,
+                key_hash.0.as_ptr(),
+            )
+        })
+    }
+
+    /// Queue setting a key page's thresholds (`authority:modify`). A zero leaves
+    /// that threshold as it is; all three zero is refused. Each one set is its own
+    /// child intent.
+    pub fn queue_page_thresholds(
+        page: &Address,
+        accept: u64,
+        reject: u64,
+        response: u64,
+    ) -> Result<(), Error> {
+        queued(unsafe {
+            host::host_key_page_set_thresholds(
+                page.as_bytes().as_ptr(),
+                page.as_bytes().len() as u32,
+                accept,
+                reject,
+                response,
+            )
+        })
     }
 
     /// Authority information for an L0 account
@@ -3201,6 +3607,24 @@ pub mod utils {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_queued_write_the_host_refuses_is_an_error() {
+        let a = Address::from_bytes(b"acc://writer.acme/data").unwrap();
+        let h = Hash([1; 32]);
+        let refused = Error::from_code(1);
+        assert_eq!(l0::queue_data(&a, &[b"a", b""], "", false), Err(refused));
+        assert_eq!(l0::queue_data_to(&a, &a, &[b"a"]), Err(refused));
+        assert_eq!(l0::queue_lite_data_account(&[b"a", b"n"]), Err(refused));
+        assert_eq!(l0::queue_token_account(&a, &a, &[]), Err(refused));
+        assert_eq!(l0::queue_data_account(&a, &[a.clone()]), Err(refused));
+        assert_eq!(l0::queue_add_authority(&a, &a), Err(refused));
+        assert_eq!(l0::queue_remove_authority(&a, &a), Err(refused));
+        assert_eq!(l0::queue_add_key(&a, &h, Some(&a)), Err(refused));
+        assert_eq!(l0::queue_set_key_delegate(&a, &h, None), Err(refused));
+        assert_eq!(l0::queue_remove_key(&a, &h), Err(refused));
+        assert_eq!(l0::queue_page_thresholds(&a, 1, 0, 0), Err(refused));
+    }
 
     #[test]
     fn test_storage_operations() {
