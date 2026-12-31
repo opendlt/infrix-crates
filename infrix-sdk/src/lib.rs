@@ -442,6 +442,68 @@ mod host {
             sig_ptr: *const u8,
             pubkey_ptr: *const u8,
         ) -> i32;
+        pub fn host_crypto_sha512(data_ptr: *const u8, data_len: u32, output_ptr: *mut u8);
+        pub fn host_crypto_sha3_512(data_ptr: *const u8, data_len: u32, output_ptr: *mut u8);
+        pub fn host_crypto_blake2b_512(data_ptr: *const u8, data_len: u32, output_ptr: *mut u8);
+        pub fn host_crypto_sha256_multi(
+            table_ptr: *const crate::crypto::Segment,
+            count: u32,
+            output_ptr: *mut u8,
+        );
+        pub fn host_crypto_keccak256_multi(
+            table_ptr: *const crate::crypto::Segment,
+            count: u32,
+            output_ptr: *mut u8,
+        );
+        pub fn host_crypto_hmac_sha256(
+            key_ptr: *const u8,
+            key_len: u32,
+            msg_ptr: *const u8,
+            msg_len: u32,
+            output_ptr: *mut u8,
+        );
+        pub fn host_crypto_hkdf_sha256(
+            ikm_ptr: *const u8,
+            ikm_len: u32,
+            salt_ptr: *const u8,
+            salt_len: u32,
+            info_ptr: *const u8,
+            info_len: u32,
+            output_ptr: *mut u8,
+            output_len: u32,
+        ) -> i32;
+        pub fn host_crypto_ed25519_verify_hash(
+            digest_ptr: *const u8,
+            sig_ptr: *const u8,
+            pubkey_ptr: *const u8,
+        ) -> i32;
+        pub fn host_crypto_bls12_381_verify_aggregate(
+            pubkeys_ptr: *const u8,
+            table_ptr: *const crate::crypto::Segment,
+            count: u32,
+            sig_ptr: *const u8,
+        ) -> i32;
+        pub fn host_crypto_merkle_verify(
+            root_ptr: *const u8,
+            leaf_ptr: *const u8,
+            index: u64,
+            siblings_ptr: *const u8,
+            depth: u32,
+        ) -> i32;
+        pub fn host_crypto_plasma_verify(
+            proof_ptr: *const u8,
+            proof_len: u32,
+            operator_ptr: *const u8,
+            operator_len: u32,
+            output_ptr: *mut u8,
+        ) -> i32;
+        pub fn host_crypto_contract_address(
+            authority_ptr: *const u8,
+            authority_len: u32,
+            salt_ptr: *const u8,
+            salt_len: u32,
+            output_ptr: *mut u8,
+        ) -> i32;
 
         // Cross-contract calls
         pub fn host_call_contract(
@@ -526,6 +588,82 @@ mod host {
         pub fn host_capability_query(
             grantee_ptr: *const u8,
             grantee_len: u32,
+            output_ptr: *mut u8,
+        ) -> i32;
+        // Governance: a write is a child intent (it answers the child intent's id); a
+        // read is bounded to what the calling contract may see.
+        pub fn host_governance_get_intent_status(
+            intent_id_ptr: *const u8,
+            intent_id_len: u32,
+            output_ptr: *mut u8,
+            output_max: u32,
+        ) -> i32;
+        pub fn host_governance_create_object(
+            type_ptr: *const u8,
+            type_len: u32,
+            fields_ptr: *const u8,
+            fields_len: u32,
+            output_ptr: *mut u8,
+            output_max: u32,
+        ) -> i32;
+        pub fn host_governance_transition_object(
+            type_ptr: *const u8,
+            type_len: u32,
+            id_ptr: *const u8,
+            id_len: u32,
+            state_ptr: *const u8,
+            state_len: u32,
+            output_ptr: *mut u8,
+            output_max: u32,
+        ) -> i32;
+        pub fn host_governance_has_capability(
+            identity_ptr: *const u8,
+            identity_len: u32,
+            cap_ptr: *const u8,
+            cap_len: u32,
+        ) -> i32;
+        pub fn host_governance_grant_capability(
+            grantee_ptr: *const u8,
+            grantee_len: u32,
+            caps_ptr: *const u8,
+            caps_len: u32,
+            target_ptr: *const u8,
+            target_len: u32,
+            stage_ptr: *const u8,
+            stage_len: u32,
+            purpose_ptr: *const u8,
+            purpose_len: u32,
+            output_ptr: *mut u8,
+            output_max: u32,
+        ) -> i32;
+        pub fn host_governance_has_role(
+            identity_ptr: *const u8,
+            identity_len: u32,
+            role_ptr: *const u8,
+            role_len: u32,
+        ) -> i32;
+        pub fn host_governance_require_approval(
+            role_ptr: *const u8,
+            role_len: u32,
+            threshold: u32,
+        ) -> i32;
+        pub fn host_governance_get_evidence(
+            intent_id_ptr: *const u8,
+            intent_id_len: u32,
+            output_ptr: *mut u8,
+            output_max: u32,
+        ) -> i32;
+        pub fn host_credential_status(id_ptr: *const u8, id_len: u32, output_ptr: *mut u8) -> i32;
+        pub fn host_verify_credential(
+            id_ptr: *const u8,
+            id_len: u32,
+            type_ptr: *const u8,
+            type_len: u32,
+            output_ptr: *mut u8,
+        ) -> i32;
+        pub fn host_zkp_verify(
+            request_ptr: *const u8,
+            request_len: u32,
             output_ptr: *mut u8,
         ) -> i32;
     }
@@ -770,6 +908,117 @@ mod host {
     pub unsafe fn host_capability_query(
         _grantee_ptr: *const u8,
         _grantee_len: u32,
+        _output_ptr: *mut u8,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_get_intent_status(
+        _intent_id_ptr: *const u8,
+        _intent_id_len: u32,
+        _output_ptr: *mut u8,
+        _output_max: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_create_object(
+        _type_ptr: *const u8,
+        _type_len: u32,
+        _fields_ptr: *const u8,
+        _fields_len: u32,
+        _output_ptr: *mut u8,
+        _output_max: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_transition_object(
+        _type_ptr: *const u8,
+        _type_len: u32,
+        _id_ptr: *const u8,
+        _id_len: u32,
+        _state_ptr: *const u8,
+        _state_len: u32,
+        _output_ptr: *mut u8,
+        _output_max: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_has_capability(
+        _identity_ptr: *const u8,
+        _identity_len: u32,
+        _cap_ptr: *const u8,
+        _cap_len: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_grant_capability(
+        _grantee_ptr: *const u8,
+        _grantee_len: u32,
+        _caps_ptr: *const u8,
+        _caps_len: u32,
+        _target_ptr: *const u8,
+        _target_len: u32,
+        _stage_ptr: *const u8,
+        _stage_len: u32,
+        _purpose_ptr: *const u8,
+        _purpose_len: u32,
+        _output_ptr: *mut u8,
+        _output_max: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_has_role(
+        _identity_ptr: *const u8,
+        _identity_len: u32,
+        _role_ptr: *const u8,
+        _role_len: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_require_approval(
+        _role_ptr: *const u8,
+        _role_len: u32,
+        _threshold: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_get_evidence(
+        _intent_id_ptr: *const u8,
+        _intent_id_len: u32,
+        _output_ptr: *mut u8,
+        _output_max: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_credential_status(
+        _id_ptr: *const u8,
+        _id_len: u32,
+        _output_ptr: *mut u8,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_verify_credential(
+        _id_ptr: *const u8,
+        _id_len: u32,
+        _type_ptr: *const u8,
+        _type_len: u32,
+        _output_ptr: *mut u8,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_zkp_verify(
+        _request_ptr: *const u8,
+        _request_len: u32,
         _output_ptr: *mut u8,
     ) -> i32 {
         -1
@@ -1092,7 +1341,10 @@ mod host {
     // wasm32 builds keep the extern "C" host imports defined above;
     // operators wire real implementations on the host side.
 
-    use blake2::{digest::consts::U32, Blake2b};
+    use blake2::{
+        digest::consts::{U32, U64},
+        Blake2b,
+    };
     use ed25519_dalek::{
         Signature as Ed25519Signature, Verifier as _, VerifyingKey as Ed25519VerifyingKey,
     };
@@ -1101,8 +1353,8 @@ mod host {
         VerifyingKey as K256VerifyingKey,
     };
     use ripemd::Ripemd160;
-    use sha2::{Digest as _, Sha256};
-    use sha3::{Keccak256, Sha3_256};
+    use sha2::{Digest as _, Sha256, Sha512};
+    use sha3::{Keccak256, Sha3_256, Sha3_512};
 
     pub unsafe fn host_crypto_sha256(data_ptr: *const u8, data_len: u32, output_ptr: *mut u8) {
         let data = core::slice::from_raw_parts(data_ptr, data_len as usize);
@@ -1166,15 +1418,11 @@ mod host {
         sig_ptr: *const u8,
         pubkey_ptr: *const u8,
     ) -> i32 {
-        // The secp256k1 verify contract takes the canonical 32-byte
-        // message digest the caller has already produced (matches the
-        // wasm host contract — host_crypto_secp256k1_verify hashes are
-        // the caller's responsibility). When msg_len != 32 we fail
-        // closed rather than silently rehashing.
-        if msg_len != 32 {
-            return 0;
-        }
-        let msg = core::slice::from_raw_parts(msg_ptr, 32);
+        // The node's scheme: ECDSA over the SHA-256 of the message, whatever its
+        // length (secp256k1-sha256-der-or-compact). This host verified the
+        // message AS a digest, so a contract that hashed first passed its own
+        // tests and was refused by every node.
+        let msg = core::slice::from_raw_parts(msg_ptr, msg_len as usize);
         let sig_bytes = core::slice::from_raw_parts(sig_ptr, 64);
         let pubkey_bytes = core::slice::from_raw_parts(pubkey_ptr, 33);
 
@@ -1186,7 +1434,7 @@ mod host {
             Ok(k) => k,
             Err(_) => return 0,
         };
-        match verifying_key.verify_prehash(msg, &signature) {
+        match verifying_key.verify_prehash(&Sha256::digest(msg), &signature) {
             Ok(()) => 1,
             Err(_) => 0,
         }
@@ -1242,6 +1490,269 @@ mod host {
         // an unconditional "valid" verdict. wasm32 builds reach a
         // real BLS12-381 verifier through the host import.
         0
+    }
+
+    unsafe fn bytes<'a>(ptr: *const u8, len: u32) -> &'a [u8] {
+        if len == 0 {
+            return &[];
+        }
+        core::slice::from_raw_parts(ptr, len as usize)
+    }
+
+    unsafe fn segments<'a>(
+        table: *const crate::crypto::Segment,
+        count: u32,
+    ) -> &'a [crate::crypto::Segment] {
+        assert!(
+            count <= 1024,
+            "a host call reads up to 1024 segments, not {count}"
+        );
+        if count == 0 {
+            return &[];
+        }
+        core::slice::from_raw_parts(table, count as usize)
+    }
+
+    unsafe fn put(output_ptr: *mut u8, data: &[u8]) {
+        core::ptr::copy_nonoverlapping(data.as_ptr(), output_ptr, data.len());
+    }
+
+    pub unsafe fn host_crypto_sha512(data_ptr: *const u8, data_len: u32, output_ptr: *mut u8) {
+        put(output_ptr, &Sha512::digest(bytes(data_ptr, data_len)));
+    }
+
+    pub unsafe fn host_crypto_sha3_512(data_ptr: *const u8, data_len: u32, output_ptr: *mut u8) {
+        put(output_ptr, &Sha3_512::digest(bytes(data_ptr, data_len)));
+    }
+
+    pub unsafe fn host_crypto_blake2b_512(data_ptr: *const u8, data_len: u32, output_ptr: *mut u8) {
+        put(
+            output_ptr,
+            &Blake2b::<U64>::digest(bytes(data_ptr, data_len)),
+        );
+    }
+
+    pub unsafe fn host_crypto_sha256_multi(
+        table_ptr: *const crate::crypto::Segment,
+        count: u32,
+        output_ptr: *mut u8,
+    ) {
+        let mut h = Sha256::new();
+        for s in segments(table_ptr, count) {
+            h.update(bytes(s.ptr, s.len));
+        }
+        put(output_ptr, &h.finalize());
+    }
+
+    pub unsafe fn host_crypto_keccak256_multi(
+        table_ptr: *const crate::crypto::Segment,
+        count: u32,
+        output_ptr: *mut u8,
+    ) {
+        let mut h = Keccak256::new();
+        for s in segments(table_ptr, count) {
+            h.update(bytes(s.ptr, s.len));
+        }
+        put(output_ptr, &h.finalize());
+    }
+
+    /// HMAC-SHA256 (RFC 2104) of the parts one after another.
+    fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+        let mut block = [0u8; 64];
+        if key.len() > 64 {
+            block[..32].copy_from_slice(&Sha256::digest(key));
+        } else {
+            block[..key.len()].copy_from_slice(key);
+        }
+        let mut inner = Sha256::new();
+        inner.update(block.map(|b| b ^ 0x36));
+        for p in parts {
+            inner.update(p);
+        }
+        let mut outer = Sha256::new();
+        outer.update(block.map(|b| b ^ 0x5c));
+        outer.update(inner.finalize());
+        outer.finalize().into()
+    }
+
+    pub unsafe fn host_crypto_hmac_sha256(
+        key_ptr: *const u8,
+        key_len: u32,
+        msg_ptr: *const u8,
+        msg_len: u32,
+        output_ptr: *mut u8,
+    ) {
+        put(
+            output_ptr,
+            &hmac_sha256(bytes(key_ptr, key_len), &[bytes(msg_ptr, msg_len)]),
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn host_crypto_hkdf_sha256(
+        ikm_ptr: *const u8,
+        ikm_len: u32,
+        salt_ptr: *const u8,
+        salt_len: u32,
+        info_ptr: *const u8,
+        info_len: u32,
+        output_ptr: *mut u8,
+        output_len: u32,
+    ) -> i32 {
+        if output_len == 0 || output_len > 255 * 32 {
+            return -1;
+        }
+        // an absent salt is 32 zeros, which HMAC pads to the same block as an empty key
+        let prk = hmac_sha256(bytes(salt_ptr, salt_len), &[bytes(ikm_ptr, ikm_len)]);
+        let output = core::slice::from_raw_parts_mut(output_ptr, output_len as usize);
+        let mut block = [0u8; 32];
+        for (i, chunk) in output.chunks_mut(32).enumerate() {
+            let previous: &[u8] = if i == 0 { &[] } else { &block };
+            block = hmac_sha256(&prk, &[previous, bytes(info_ptr, info_len), &[i as u8 + 1]]);
+            chunk.copy_from_slice(&block[..chunk.len()]);
+        }
+        output_len as i32
+    }
+
+    pub unsafe fn host_crypto_ed25519_verify_hash(
+        digest_ptr: *const u8,
+        sig_ptr: *const u8,
+        pubkey_ptr: *const u8,
+    ) -> i32 {
+        host_crypto_ed25519_verify(digest_ptr, 32, sig_ptr, pubkey_ptr)
+    }
+
+    pub unsafe fn host_crypto_bls12_381_verify_aggregate(
+        _pubkeys_ptr: *const u8,
+        table_ptr: *const crate::crypto::Segment,
+        count: u32,
+        _sig_ptr: *const u8,
+    ) -> i32 {
+        // The refusals are the node's; the verdict is "not verified", as
+        // host_crypto_bls12_381_verify's is here and for its reason.
+        if count == 0 || count > 1024 {
+            return -1;
+        }
+        let messages = segments(table_ptr, count);
+        for (i, a) in messages.iter().enumerate() {
+            if messages[..i]
+                .iter()
+                .any(|b| bytes(a.ptr, a.len) == bytes(b.ptr, b.len))
+            {
+                return -1;
+            }
+        }
+        0
+    }
+
+    fn merkle_holds(root: &[u8], leaf: &[u8], index: u64, siblings: &[u8]) -> bool {
+        let depth = siblings.len() / 32;
+        if depth < 64 && index >> depth != 0 {
+            return false;
+        }
+        let mut at: [u8; 32] = leaf.try_into().expect("a 32-byte leaf");
+        for (i, sibling) in siblings.chunks(32).enumerate() {
+            let mut h = Sha256::new();
+            if index >> i & 1 == 0 {
+                h.update(at);
+                h.update(sibling);
+            } else {
+                h.update(sibling);
+                h.update(at);
+            }
+            at = h.finalize().into();
+        }
+        at == root
+    }
+
+    pub unsafe fn host_crypto_merkle_verify(
+        root_ptr: *const u8,
+        leaf_ptr: *const u8,
+        index: u64,
+        siblings_ptr: *const u8,
+        depth: u32,
+    ) -> i32 {
+        if depth > 64 {
+            return -1;
+        }
+        let siblings = bytes(siblings_ptr, depth * 32);
+        merkle_holds(bytes(root_ptr, 32), bytes(leaf_ptr, 32), index, siblings) as i32
+    }
+
+    pub unsafe fn host_crypto_plasma_verify(
+        proof_ptr: *const u8,
+        proof_len: u32,
+        operator_ptr: *const u8,
+        operator_len: u32,
+        output_ptr: *mut u8,
+    ) -> i32 {
+        let (p, operator) = (
+            bytes(proof_ptr, proof_len),
+            bytes(operator_ptr, operator_len),
+        );
+        if !matches!(operator.len(), 32 | 33 | 65) || p.len() < 76 {
+            return -1;
+        }
+        let depth = u16::from_be_bytes([p[73], p[74]]) as usize;
+        if depth > 64 || p.len() < 75 + depth * 32 + 1 {
+            return -1;
+        }
+        let (siblings, rest) = p[75..].split_at(depth * 32);
+        let key_len = rest[0] as usize;
+        if rest.len() < 1 + key_len {
+            return -1;
+        }
+        let (key, sig) = rest[1..].split_at(key_len);
+        let (root, leaf) = (&p[1..33], &p[33..65]);
+        let signed = match (p[0], sig.len()) {
+            (1, 64) if key_len == 32 => {
+                host_crypto_ed25519_verify(root.as_ptr(), 32, sig.as_ptr(), key.as_ptr()) == 1
+            }
+            (2, 64 | 65) => match K256VerifyingKey::from_sec1_bytes(key) {
+                Ok(k) => K256Signature::from_slice(&sig[..64])
+                    .map(|s| k.verify_prehash(root, &s).is_ok())
+                    .unwrap_or(false),
+                Err(_) => return -1,
+            },
+            _ => return -1,
+        };
+        let index = u64::from_be_bytes(p[65..73].try_into().expect("8 bytes"));
+        if !signed || key != operator || !merkle_holds(root, leaf, index, siblings) {
+            return 0;
+        }
+        put(output_ptr, &p[1..73]);
+        1
+    }
+
+    pub unsafe fn host_crypto_contract_address(
+        authority_ptr: *const u8,
+        authority_len: u32,
+        salt_ptr: *const u8,
+        salt_len: u32,
+        output_ptr: *mut u8,
+    ) -> i32 {
+        let salt = bytes(salt_ptr, salt_len);
+        let authority = match core::str::from_utf8(bytes(authority_ptr, authority_len)) {
+            Ok(a) => a.strip_prefix("acc://").unwrap_or(a),
+            Err(_) => return -1,
+        };
+        if salt.is_empty() || salt.len() > 32 || authority.is_empty() || authority.starts_with('/')
+        {
+            return -1;
+        }
+        let mut padded = [0u8; 32];
+        padded[..salt.len()].copy_from_slice(salt);
+        let mut h = Sha256::new();
+        h.update(b"infrix:contract:v1acc://");
+        h.update(authority.as_bytes());
+        h.update(padded);
+        let mut address = std::string::String::from("acc://c");
+        for b in &h.finalize()[..20] {
+            address.push_str(&std::format!("{b:02x}"));
+        }
+        address.push_str(".acme");
+        put(output_ptr, address.as_bytes());
+        address.len() as i32
     }
 
     pub unsafe fn host_call_contract(
@@ -1429,6 +1940,48 @@ pub mod storage {
         unsafe { host::host_storage_has(key.as_ptr(), key.len() as u32) != 0 }
     }
 
+    /// The size of a stored value, or `None` when the key does not exist.
+    #[cfg(feature = "alloc")]
+    pub fn size(key: &[u8]) -> Option<usize> {
+        get(key).map(|value| value.len())
+    }
+
+    /// One typed value under a fixed key.
+    pub struct StorageValue<'a, T> {
+        key: &'a [u8],
+        kind: core::marker::PhantomData<T>,
+    }
+
+    impl<'a, T: Encode + Decode> StorageValue<'a, T> {
+        /// The value stored under `key`.
+        pub const fn new(key: &'a [u8]) -> Self {
+            Self {
+                key,
+                kind: core::marker::PhantomData,
+            }
+        }
+
+        /// The value, or `None` when it was never set or does not decode as `T`.
+        pub fn get(&self) -> Option<T> {
+            get_decoded(self.key)
+        }
+
+        /// Set the value.
+        pub fn set(&self, value: &T) -> Result<(), Error> {
+            set_encoded(self.key, value)
+        }
+
+        /// Delete the value.
+        pub fn delete(&self) {
+            delete(self.key);
+        }
+
+        /// Whether a value is stored.
+        pub fn exists(&self) -> bool {
+            has(self.key)
+        }
+    }
+
     /// Storage map helper for key-value mappings
     pub struct StorageMap<'a> {
         prefix: &'a [u8],
@@ -1449,12 +2002,11 @@ pub mod storage {
         }
 
         /// Get a value from the map
-        pub fn get(&self, key: &[u8]) -> Option<usize> {
+        #[cfg(feature = "alloc")]
+        pub fn get(&self, key: &[u8]) -> Option<alloc::vec::Vec<u8>> {
             let mut key_buffer = [0u8; 512];
             let key_len = self.build_key(key, &mut key_buffer);
-
-            let mut value_buffer = [0u8; MAX_VALUE_SIZE];
-            get_into(&key_buffer[..key_len], &mut value_buffer)
+            get(&key_buffer[..key_len])
         }
 
         /// Get and decode a value from the map
@@ -1629,6 +2181,22 @@ pub mod env {
         let len = unsafe { host::host_env_tx_info(buffer.as_mut_ptr()) };
         buffer.truncate(len.max(0) as usize);
         buffer
+    }
+
+    /// The account that started the transaction, however deep this call stands.
+    #[cfg(feature = "alloc")]
+    pub fn origin() -> Address {
+        origin_in(&tx_info_json())
+    }
+
+    #[cfg(feature = "alloc")]
+    pub(crate) fn origin_in(tx_info: &[u8]) -> Address {
+        core::str::from_utf8(tx_info)
+            .ok()
+            .and_then(|json| json.split("\"origin\":\"").nth(1))
+            .and_then(|rest| rest.split('"').next())
+            .and_then(Address::from_str)
+            .unwrap_or_default()
     }
 
     /// The largest environment record the host writes.
@@ -2249,6 +2817,121 @@ pub mod l0 {
         })
     }
 
+    // The ledger acts. Each submits a CHILD INTENT of this contract's own and answers
+    // that intent's id: the network is written when the intent has run its plan. The
+    // manifest must declare `intent:submit` and the capability each function names.
+
+    #[cfg(feature = "alloc")]
+    fn ledger_act(action: &str, params: &[(&str, &str)]) -> Result<alloc::string::String, Error> {
+        use crate::governance::push_json_string;
+        let mut out = alloc::vec::Vec::new();
+        out.extend_from_slice(b"{\"subsystem\":\"l0\",\"action\":");
+        push_json_string(&mut out, action);
+        out.extend_from_slice(b",\"params\":{");
+        for (i, (key, value)) in params.iter().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            }
+            push_json_string(&mut out, key);
+            out.push(b':');
+            push_json_string(&mut out, value);
+        }
+        out.extend_from_slice(b"}}");
+        crate::governance::submit_intent("SUBSYSTEM_ACTION", &out)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn text(url: &Address) -> Result<&str, Error> {
+        core::str::from_utf8(url.as_bytes()).map_err(|_| Error::InvalidArgument)
+    }
+
+    /// `amount` in decimal digits, as the node reads it.
+    #[cfg(feature = "alloc")]
+    fn decimal(amount: &U256) -> alloc::string::String {
+        let mut rest = amount.to_be_bytes();
+        let mut digits = alloc::vec::Vec::new();
+        while digits.is_empty() || rest.iter().any(|b| *b != 0) {
+            let mut carry = 0u32;
+            for b in rest.iter_mut() {
+                let n = carry * 256 + *b as u32;
+                *b = (n / 10) as u8;
+                carry = n % 10;
+            }
+            digits.push(b'0' + carry as u8);
+        }
+        digits.iter().rev().map(|d| *d as char).collect()
+    }
+
+    /// Issue `amount` of the token `issuer` to the token account `to` (`token:mint`).
+    #[cfg(feature = "alloc")]
+    pub fn mint(
+        issuer: &Address,
+        to: &Address,
+        amount: &U256,
+    ) -> Result<alloc::string::String, Error> {
+        let amount = decimal(amount);
+        ledger_act(
+            "issue_tokens",
+            &[
+                ("issuer", text(issuer)?),
+                ("recipient", text(to)?),
+                ("amount", &amount),
+            ],
+        )
+    }
+
+    /// Burn `amount` from the token account `account` (`token:burn`).
+    #[cfg(feature = "alloc")]
+    pub fn burn(account: &Address, amount: &U256) -> Result<alloc::string::String, Error> {
+        let amount = decimal(amount);
+        ledger_act("burn_tokens", &[("account", text(account)?), ("amount", &amount)])
+    }
+
+    /// Buy `credits` for the key page `page`, paid from the ACME account `from`
+    /// (`credits:add`).
+    #[cfg(feature = "alloc")]
+    pub fn add_credits(
+        from: &Address,
+        page: &Address,
+        credits: u64,
+    ) -> Result<alloc::string::String, Error> {
+        let credits = decimal(&U256::from(credits));
+        ledger_act(
+            "add_credits",
+            &[("from", text(from)?), ("to", text(page)?), ("credits", &credits)],
+        )
+    }
+
+    /// The credits a key page or lite identity holds; 0 when there is no such account.
+    pub fn get_credits(url: &Address) -> u64 {
+        get_account(url).map_or(0, |account| account.credit_balance)
+    }
+
+    /// The key books a key page delegates to. Needs what [`key_page_signers_json`] needs.
+    #[cfg(feature = "alloc")]
+    pub fn get_delegates(page: &Address) -> Result<alloc::vec::Vec<Address>, Error> {
+        delegates_in(&key_page_signers_json(page)?)
+    }
+
+    #[cfg(feature = "alloc")]
+    pub(crate) fn delegates_in(signers_json: &[u8]) -> Result<alloc::vec::Vec<Address>, Error> {
+        let json = core::str::from_utf8(signers_json).map_err(|_| Error::DecodingError)?;
+        let mut out = alloc::vec::Vec::new();
+        for part in json.split("\"delegate\":\"").skip(1) {
+            let url = part.split('"').next().unwrap_or("");
+            if !url.is_empty() {
+                out.push(Address::from_bytes(url.as_bytes()).ok_or(Error::DecodingError)?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Queue `data` as one more entry of a data account (`data:write`).
+    #[cfg(feature = "alloc")]
+    pub fn append_data(url: &Address, data: &[u8]) -> Result<(), Error> {
+        queue_data(url, &[data], "", false)
+    }
+
     /// Authority information for an L0 account
     #[derive(Clone, Debug)]
     pub struct Authority {
@@ -2329,7 +3012,7 @@ pub mod l0 {
             )
         };
 
-        result != 0
+        result == 1
     }
 }
 
@@ -2431,6 +3114,21 @@ pub mod events {
 pub mod crypto {
     use super::*;
 
+    /// Verify the proof a JSON request describes. Its `system` is groth16,
+    /// groth16-batch, plonk, bbs-signature, bbs-proof, vc or vp. A request the node
+    /// cannot read is false. Needs the `"crypto:verify"` capability.
+    pub fn zkp_verify(request_json: &[u8]) -> bool {
+        let mut output = [0u8; 1];
+        let ran = unsafe {
+            host::host_zkp_verify(
+                request_json.as_ptr(),
+                request_json.len() as u32,
+                output.as_mut_ptr(),
+            )
+        };
+        ran == 1 && output[0] == 1
+    }
+
     /// Compute SHA-256 hash
     pub fn sha256(data: &[u8]) -> Hash {
         let mut output = [0u8; 32];
@@ -2440,7 +3138,7 @@ pub mod crypto {
         Hash(output)
     }
 
-    /// Compute SHA3-256 (Keccak) hash
+    /// Compute SHA3-256 hash
     pub fn sha3_256(data: &[u8]) -> Hash {
         let mut output = [0u8; 32];
         unsafe {
@@ -2486,10 +3184,11 @@ pub mod crypto {
                 public_key.as_ptr(),
             )
         };
-        result != 0
+        result == 1
     }
 
-    /// Verify a secp256k1 signature
+    /// Verify a secp256k1 ECDSA signature (r || s) over the SHA-256 of
+    /// `message`. The host hashes the message: pass the message, not its digest.
     pub fn secp256k1_verify(message: &[u8], signature: &[u8; 64], public_key: &[u8; 33]) -> bool {
         let result = unsafe {
             host::host_crypto_secp256k1_verify(
@@ -2499,10 +3198,12 @@ pub mod crypto {
                 public_key.as_ptr(),
             )
         };
-        result != 0
+        result == 1
     }
 
-    /// Recover a secp256k1 public key from a signature
+    /// Recover the uncompressed secp256k1 public key (0x04 || x || y) that made a
+    /// signature over a 32-byte digest. `None` when no key made it, or `message`
+    /// is not 32 bytes.
     pub fn secp256k1_recover(
         message: &[u8],
         signature: &[u8; 64],
@@ -2526,7 +3227,10 @@ pub mod crypto {
         }
     }
 
-    /// Verify a BLS12-381 signature
+    /// Verify a BLS12-381 signature: the basic scheme of
+    /// draft-irtf-cfrg-bls-signature with G1 public keys, tag
+    /// `BLS_SIG_BLS12381G2_XMD:SHA-256_SSWU_RO_NUL_`. The native test host answers
+    /// `false` for every signature.
     pub fn bls12_381_verify(message: &[u8], signature: &[u8; 96], public_key: &[u8; 48]) -> bool {
         let result = unsafe {
             host::host_crypto_bls12_381_verify(
@@ -2536,7 +3240,225 @@ pub mod crypto {
                 public_key.as_ptr(),
             )
         };
-        result != 0
+        result == 1
+    }
+
+    /// One piece of contract memory a multi-segment host function reads in place.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct Segment {
+        pub(crate) ptr: *const u8,
+        pub(crate) len: u32,
+    }
+
+    fn segments<const N: usize>(parts: &[&[u8]; N]) -> [Segment; N] {
+        parts.map(|p| Segment {
+            ptr: p.as_ptr(),
+            len: p.len() as u32,
+        })
+    }
+
+    /// Compute SHA-512 hash
+    pub fn sha512(data: &[u8]) -> [u8; 64] {
+        let mut output = [0u8; 64];
+        unsafe {
+            host::host_crypto_sha512(data.as_ptr(), data.len() as u32, output.as_mut_ptr());
+        }
+        output
+    }
+
+    /// Compute SHA3-512 hash
+    pub fn sha3_512(data: &[u8]) -> [u8; 64] {
+        let mut output = [0u8; 64];
+        unsafe {
+            host::host_crypto_sha3_512(data.as_ptr(), data.len() as u32, output.as_mut_ptr());
+        }
+        output
+    }
+
+    /// Compute Blake2b-512 hash
+    pub fn blake2b_512(data: &[u8]) -> [u8; 64] {
+        let mut output = [0u8; 64];
+        unsafe {
+            host::host_crypto_blake2b_512(data.as_ptr(), data.len() as u32, output.as_mut_ptr());
+        }
+        output
+    }
+
+    /// SHA-256 of the parts one after another, without copying them together
+    /// (up to 1024 parts). Where a part's length can vary, hash the length too:
+    /// `["ab", "c"]` and `["a", "bc"]` are the same bytes.
+    pub fn sha256_multi<const N: usize>(parts: &[&[u8]; N]) -> Hash {
+        let (table, mut output) = (segments(parts), [0u8; 32]);
+        unsafe {
+            host::host_crypto_sha256_multi(table.as_ptr(), N as u32, output.as_mut_ptr());
+        }
+        Hash(output)
+    }
+
+    /// Keccak-256 of the parts one after another (see [`sha256_multi`]).
+    pub fn keccak256_multi<const N: usize>(parts: &[&[u8]; N]) -> Hash {
+        let (table, mut output) = (segments(parts), [0u8; 32]);
+        unsafe {
+            host::host_crypto_keccak256_multi(table.as_ptr(), N as u32, output.as_mut_ptr());
+        }
+        Hash(output)
+    }
+
+    /// HMAC-SHA256 (RFC 2104). A contract's code, state and arguments are
+    /// readable by others: a key held there authenticates nothing by itself.
+    pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
+        let mut output = [0u8; 32];
+        unsafe {
+            host::host_crypto_hmac_sha256(
+                key.as_ptr(),
+                key.len() as u32,
+                message.as_ptr(),
+                message.len() as u32,
+                output.as_mut_ptr(),
+            );
+        }
+        output
+    }
+
+    /// Derive `N` bytes with HKDF-SHA256 (RFC 5869). `None` when `N` is 0 or more
+    /// than 8160.
+    pub fn hkdf_sha256<const N: usize>(ikm: &[u8], salt: &[u8], info: &[u8]) -> Option<[u8; N]> {
+        let mut output = [0u8; N];
+        let result = unsafe {
+            host::host_crypto_hkdf_sha256(
+                ikm.as_ptr(),
+                ikm.len() as u32,
+                salt.as_ptr(),
+                salt.len() as u32,
+                info.as_ptr(),
+                info.len() as u32,
+                output.as_mut_ptr(),
+                N as u32,
+            )
+        };
+        (result == N as i32 && N > 0).then_some(output)
+    }
+
+    /// Verify an Ed25519 signature whose message is a 32-byte digest (how
+    /// Accumulate signs). It is plain Ed25519 over those bytes, not Ed25519ph.
+    pub fn ed25519_verify_hash(
+        digest: &[u8; 32],
+        signature: &[u8; 64],
+        public_key: &[u8; 32],
+    ) -> bool {
+        unsafe {
+            host::host_crypto_ed25519_verify_hash(
+                digest.as_ptr(),
+                signature.as_ptr(),
+                public_key.as_ptr(),
+            ) == 1
+        }
+    }
+
+    /// Verify one aggregate BLS12-381 signature: `public_keys[i]` signed
+    /// `messages[i]`, 1 to 1024 signers. The messages must all differ, or the call
+    /// is refused with `InvalidArgument`: over a repeated message this scheme's
+    /// aggregates can be forged with a chosen key. When everyone signs one
+    /// statement, have each signer put their own public key in the message.
+    pub fn bls12_381_verify_aggregate<const N: usize>(
+        public_keys: &[[u8; 48]; N],
+        messages: &[&[u8]; N],
+        signature: &[u8; 96],
+    ) -> Result<bool, Error> {
+        let table = segments(messages);
+        let result = unsafe {
+            host::host_crypto_bls12_381_verify_aggregate(
+                public_keys.as_ptr() as *const u8,
+                table.as_ptr(),
+                N as u32,
+                signature.as_ptr(),
+            )
+        };
+        match result {
+            1 => Ok(true),
+            0 => Ok(false),
+            _ => Err(Error::InvalidArgument),
+        }
+    }
+
+    /// Whether `leaf` is the `index`-th leaf of the binary SHA-256 tree under
+    /// `root`; `siblings` run from the leaf up, at most 64. The tree hashes nodes
+    /// with no tag, so make a leaf the hash of data that is never 64 bytes long, or
+    /// an inner node could be passed off as a leaf.
+    pub fn merkle_verify(
+        root: &[u8; 32],
+        leaf: &[u8; 32],
+        index: u64,
+        siblings: &[[u8; 32]],
+    ) -> bool {
+        unsafe {
+            host::host_crypto_merkle_verify(
+                root.as_ptr(),
+                leaf.as_ptr(),
+                index,
+                siblings.as_ptr() as *const u8,
+                siblings.len() as u32,
+            ) == 1
+        }
+    }
+
+    /// What a verified plasma proof shows.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct PlasmaClaim {
+        /// The state root the operator signed.
+        pub root: [u8; 32],
+        /// The leaf the root holds.
+        pub leaf: [u8; 32],
+        /// The leaf's index.
+        pub index: u64,
+    }
+
+    /// Verify a plasma proof made by `operator`, the public key this contract
+    /// trusts (32-byte Ed25519, or 33- or 65-byte secp256k1). `None` unless that
+    /// key signed the root and the root holds the leaf.
+    pub fn plasma_verify(proof: &[u8], operator: &[u8]) -> Option<PlasmaClaim> {
+        let mut output = [0u8; 72];
+        let result = unsafe {
+            host::host_crypto_plasma_verify(
+                proof.as_ptr(),
+                proof.len() as u32,
+                operator.as_ptr(),
+                operator.len() as u32,
+                output.as_mut_ptr(),
+            )
+        };
+        if result != 1 {
+            return None;
+        }
+        let (mut root, mut leaf, mut index) = ([0u8; 32], [0u8; 32], [0u8; 8]);
+        root.copy_from_slice(&output[..32]);
+        leaf.copy_from_slice(&output[32..64]);
+        index.copy_from_slice(&output[64..]);
+        Some(PlasmaClaim {
+            root,
+            leaf,
+            index: u64::from_be_bytes(index),
+        })
+    }
+
+    /// The address the node gives a contract deployed under `authority` with
+    /// `salt` (1 to 32 bytes).
+    pub fn contract_address(authority: &Address, salt: &[u8]) -> Option<Address> {
+        let mut output = [0u8; 64];
+        let result = unsafe {
+            host::host_crypto_contract_address(
+                authority.as_bytes().as_ptr(),
+                authority.as_bytes().len() as u32,
+                salt.as_ptr(),
+                salt.len() as u32,
+                output.as_mut_ptr(),
+            )
+        };
+        if result <= 0 || result as usize > output.len() {
+            return None;
+        }
+        Address::from_bytes(&output[..result as usize])
     }
 
     /// Hash an address to a 32-byte value (for event indexing)
@@ -2653,24 +3575,24 @@ pub mod tokens {
     pub mod acu20 {
         use super::*;
 
-        /// Function selector for `name()`
-        pub const NAME_SELECTOR: u32 = 0x06fdde03;
-        /// Function selector for `symbol()`
-        pub const SYMBOL_SELECTOR: u32 = 0x95d89b41;
-        /// Function selector for `decimals()`
-        pub const DECIMALS_SELECTOR: u32 = 0x313ce567;
-        /// Function selector for `totalSupply()`
-        pub const TOTAL_SUPPLY_SELECTOR: u32 = 0x18160ddd;
-        /// Function selector for `balanceOf(address)`
-        pub const BALANCE_OF_SELECTOR: u32 = 0x70a08231;
-        /// Function selector for `transfer(address,uint256)`
-        pub const TRANSFER_SELECTOR: u32 = 0xa9059cbb;
-        /// Function selector for `approve(address,uint256)`
-        pub const APPROVE_SELECTOR: u32 = 0x095ea7b3;
-        /// Function selector for `allowance(address,address)`
-        pub const ALLOWANCE_SELECTOR: u32 = 0xdd62ed3e;
-        /// Function selector for `transferFrom(address,address,uint256)`
-        pub const TRANSFER_FROM_SELECTOR: u32 = 0x23b872dd;
+        /// Selector of `name`
+        pub const NAME_SELECTOR: u32 = crate::utils::selector("name");
+        /// Selector of `symbol`
+        pub const SYMBOL_SELECTOR: u32 = crate::utils::selector("symbol");
+        /// Selector of `decimals`
+        pub const DECIMALS_SELECTOR: u32 = crate::utils::selector("decimals");
+        /// Selector of `total_supply`
+        pub const TOTAL_SUPPLY_SELECTOR: u32 = crate::utils::selector("total_supply");
+        /// Selector of `balance_of`
+        pub const BALANCE_OF_SELECTOR: u32 = crate::utils::selector("balance_of");
+        /// Selector of `transfer`
+        pub const TRANSFER_SELECTOR: u32 = crate::utils::selector("transfer");
+        /// Selector of `approve`
+        pub const APPROVE_SELECTOR: u32 = crate::utils::selector("approve");
+        /// Selector of `allowance`
+        pub const ALLOWANCE_SELECTOR: u32 = crate::utils::selector("allowance");
+        /// Selector of `transfer_from`
+        pub const TRANSFER_FROM_SELECTOR: u32 = crate::utils::selector("transfer_from");
 
         /// Transfer event signature
         pub const TRANSFER_EVENT: u32 = 0xddf252ad;
@@ -2871,24 +3793,24 @@ pub mod tokens {
     pub mod acu721 {
         use super::*;
 
-        /// Function selector for `ownerOf(uint256)`
-        pub const OWNER_OF_SELECTOR: u32 = 0x6352211e;
-        /// Function selector for `balanceOf(address)`
-        pub const BALANCE_OF_SELECTOR: u32 = 0x70a08231;
-        /// Function selector for `approve(address,uint256)`
-        pub const APPROVE_SELECTOR: u32 = 0x095ea7b3;
-        /// Function selector for `getApproved(uint256)`
-        pub const GET_APPROVED_SELECTOR: u32 = 0x081812fc;
-        /// Function selector for `setApprovalForAll(address,bool)`
-        pub const SET_APPROVAL_FOR_ALL_SELECTOR: u32 = 0xa22cb465;
-        /// Function selector for `isApprovedForAll(address,address)`
-        pub const IS_APPROVED_FOR_ALL_SELECTOR: u32 = 0xe985e9c5;
-        /// Function selector for `transferFrom(address,address,uint256)`
-        pub const TRANSFER_FROM_SELECTOR: u32 = 0x23b872dd;
-        /// Function selector for `safeTransferFrom(address,address,uint256)`
-        pub const SAFE_TRANSFER_FROM_SELECTOR: u32 = 0x42842e0e;
-        /// Function selector for `tokenURI(uint256)`
-        pub const TOKEN_URI_SELECTOR: u32 = 0xc87b56dd;
+        /// Selector of `owner_of`
+        pub const OWNER_OF_SELECTOR: u32 = crate::utils::selector("owner_of");
+        /// Selector of `balance_of`
+        pub const BALANCE_OF_SELECTOR: u32 = crate::utils::selector("balance_of");
+        /// Selector of `approve`
+        pub const APPROVE_SELECTOR: u32 = crate::utils::selector("approve");
+        /// Selector of `get_approved`
+        pub const GET_APPROVED_SELECTOR: u32 = crate::utils::selector("get_approved");
+        /// Selector of `set_approval_for_all`
+        pub const SET_APPROVAL_FOR_ALL_SELECTOR: u32 = crate::utils::selector("set_approval_for_all");
+        /// Selector of `is_approved_for_all`
+        pub const IS_APPROVED_FOR_ALL_SELECTOR: u32 = crate::utils::selector("is_approved_for_all");
+        /// Selector of `transfer_from`
+        pub const TRANSFER_FROM_SELECTOR: u32 = crate::utils::selector("transfer_from");
+        /// Selector of `safe_transfer_from`
+        pub const SAFE_TRANSFER_FROM_SELECTOR: u32 = crate::utils::selector("safe_transfer_from");
+        /// Selector of `token_uri`
+        pub const TOKEN_URI_SELECTOR: u32 = crate::utils::selector("token_uri");
 
         /// Transfer event signature
         pub const TRANSFER_EVENT: u32 = 0xddf252ad;
@@ -3166,20 +4088,20 @@ pub mod tokens {
     pub mod acu1155 {
         use super::*;
 
-        /// Function selector for `balanceOf(address,uint256)`
-        pub const BALANCE_OF_SELECTOR: u32 = 0x00fdd58e;
-        /// Function selector for `balanceOfBatch(address[],uint256[])`
-        pub const BALANCE_OF_BATCH_SELECTOR: u32 = 0x4e1273f4;
-        /// Function selector for `setApprovalForAll(address,bool)`
-        pub const SET_APPROVAL_FOR_ALL_SELECTOR: u32 = 0xa22cb465;
-        /// Function selector for `isApprovedForAll(address,address)`
-        pub const IS_APPROVED_FOR_ALL_SELECTOR: u32 = 0xe985e9c5;
-        /// Function selector for `safeTransferFrom(address,address,uint256,uint256,bytes)`
-        pub const SAFE_TRANSFER_FROM_SELECTOR: u32 = 0xf242432a;
-        /// Function selector for `safeBatchTransferFrom(address,address,uint256[],uint256[],bytes)`
-        pub const SAFE_BATCH_TRANSFER_FROM_SELECTOR: u32 = 0x2eb2c2d6;
-        /// Function selector for `uri(uint256)`
-        pub const URI_SELECTOR: u32 = 0x0e89341c;
+        /// Selector of `balance_of`
+        pub const BALANCE_OF_SELECTOR: u32 = crate::utils::selector("balance_of");
+        /// Selector of `balance_of_batch`
+        pub const BALANCE_OF_BATCH_SELECTOR: u32 = crate::utils::selector("balance_of_batch");
+        /// Selector of `set_approval_for_all`
+        pub const SET_APPROVAL_FOR_ALL_SELECTOR: u32 = crate::utils::selector("set_approval_for_all");
+        /// Selector of `is_approved_for_all`
+        pub const IS_APPROVED_FOR_ALL_SELECTOR: u32 = crate::utils::selector("is_approved_for_all");
+        /// Selector of `safe_transfer_from`
+        pub const SAFE_TRANSFER_FROM_SELECTOR: u32 = crate::utils::selector("safe_transfer_from");
+        /// Selector of `safe_batch_transfer_from`
+        pub const SAFE_BATCH_TRANSFER_FROM_SELECTOR: u32 = crate::utils::selector("safe_batch_transfer_from");
+        /// Selector of `uri`
+        pub const URI_SELECTOR: u32 = crate::utils::selector("uri");
 
         /// TransferSingle event signature
         pub const TRANSFER_SINGLE_EVENT: u32 = 0xc3d58168;
@@ -3506,6 +4428,19 @@ pub mod security {
 pub mod utils {
     use super::*;
 
+    /// The selector the node and `#[contract_impl]` dispatch a function by: FNV-1a over
+    /// its name alone, not its argument types.
+    pub const fn selector(name: &str) -> u32 {
+        let bytes = name.as_bytes();
+        let mut hash: u32 = 0x811c_9dc5;
+        let mut i = 0;
+        while i < bytes.len() {
+            hash = (hash ^ bytes[i] as u32).wrapping_mul(0x0100_0193);
+            i += 1;
+        }
+        hash
+    }
+
     /// Calculate a storage slot for a mapping
     ///
     /// Uses keccak256(key || slot) similar to Solidity storage layout.
@@ -3624,6 +4559,44 @@ mod tests {
         assert_eq!(l0::queue_set_key_delegate(&a, &h, None), Err(refused));
         assert_eq!(l0::queue_remove_key(&a, &h), Err(refused));
         assert_eq!(l0::queue_page_thresholds(&a, 1, 0, 0), Err(refused));
+        assert_eq!(l0::append_data(&a, b"one"), Err(refused));
+    }
+
+    #[test]
+    fn a_page_read_the_host_refuses_holds_no_credits_and_no_delegates() {
+        let page = Address::from_bytes(b"acc://writer.acme/book/1").unwrap();
+        assert_eq!(l0::get_credits(&page), 0);
+        assert!(l0::get_delegates(&page).is_err());
+    }
+
+    #[test]
+    fn a_token_selector_is_the_hash_the_node_dispatches_by() {
+        // the values infrix-core's runtime.FunctionSelector gives these names
+        assert_eq!(utils::selector(""), 0x811c_9dc5);
+        assert_eq!(utils::selector("a"), 0xe40c_292c);
+        assert_eq!(tokens::acu20::TRANSFER_SELECTOR, utils::selector("transfer"));
+        assert_eq!(tokens::acu721::OWNER_OF_SELECTOR, utils::selector("owner_of"));
+        assert_ne!(tokens::acu20::TRANSFER_SELECTOR, 0xa905_9cbb);
+    }
+
+    #[test]
+    fn the_origin_is_read_from_the_transaction_record() {
+        let record = br#"{"gasLimit":5,"hash":"00","origin":"acc://a.acme","value":"0"}"#;
+        assert_eq!(env::origin_in(record), Address::from_str("acc://a.acme").unwrap());
+        assert!(env::origin_in(br#"{"origin":""}"#).is_empty());
+        assert!(env::origin_in(b"").is_empty());
+    }
+
+    #[test]
+    fn delegates_are_the_books_a_page_names() {
+        let book = |s: &str| Address::from_str(s).unwrap();
+        let json = br#"{"signers":[{"delegate":"acc://a.acme/book","publicKeyHash":"aa"},{"delegate":"","publicKeyHash":"bb"},{"delegate":"acc://b.acme/book","publicKeyHash":""}]}"#;
+        assert_eq!(
+            l0::delegates_in(json),
+            Ok(alloc::vec![book("acc://a.acme/book"), book("acc://b.acme/book")])
+        );
+        assert_eq!(l0::delegates_in(br#"{"signers":[]}"#), Ok(alloc::vec![]));
+        assert_eq!(l0::delegates_in(&[0xff]), Err(Error::DecodingError));
     }
 
     #[test]
@@ -3884,6 +4857,7 @@ mod tests {
         let msg = b"infrix-sdk p0-003 secp256k1 round trip";
         let digest = crypto::sha256(msg);
 
+        // The host hashes the message, so the signature is over its digest.
         let signature: Signature = signing_key.sign_prehash(&digest.0).unwrap();
         let sig_bytes: [u8; 64] = signature.to_bytes().into();
 
@@ -3898,23 +4872,25 @@ mod tests {
 
         // Positive.
         assert!(
-            crypto::secp256k1_verify(&digest.0, &sig_bytes, &pub_arr),
+            crypto::secp256k1_verify(msg, &sig_bytes, &pub_arr),
             "secp256k1_verify must accept a freshly-produced signature"
         );
 
-        // Negative — flipped digest byte.
-        let mut wrong_digest = digest.0;
-        wrong_digest[0] ^= 0x01;
+        // Negative — another message, and the digest passed as the message.
         assert!(
-            !crypto::secp256k1_verify(&wrong_digest, &sig_bytes, &pub_arr),
-            "secp256k1_verify must reject a different digest under the same signature"
+            !crypto::secp256k1_verify(b"another message", &sig_bytes, &pub_arr),
+            "secp256k1_verify must reject a different message under the same signature"
+        );
+        assert!(
+            !crypto::secp256k1_verify(&digest.0, &sig_bytes, &pub_arr),
+            "secp256k1_verify hashes its message: the digest is not the message that was signed"
         );
 
         // Negative — flipped signature byte.
         let mut tampered_sig = sig_bytes;
         tampered_sig[10] ^= 0x01;
         assert!(
-            !crypto::secp256k1_verify(&digest.0, &tampered_sig, &pub_arr),
+            !crypto::secp256k1_verify(msg, &tampered_sig, &pub_arr),
             "secp256k1_verify must reject a tampered signature"
         );
 
@@ -3924,15 +4900,8 @@ mod tests {
         let mut other_arr = [0u8; 33];
         other_arr.copy_from_slice(&other_pub);
         assert!(
-            !crypto::secp256k1_verify(&digest.0, &sig_bytes, &other_arr),
+            !crypto::secp256k1_verify(msg, &sig_bytes, &other_arr),
             "secp256k1_verify must reject a signature against a different verifying key"
-        );
-
-        // Negative — non-32-byte digest.
-        let bogus_digest = [0u8; 31];
-        assert!(
-            !crypto::secp256k1_verify(&bogus_digest, &sig_bytes, &pub_arr),
-            "secp256k1_verify must reject a digest of incorrect length (fail-closed)"
         );
 
         // Recover round-trip — produce a signature with explicit
@@ -3975,6 +4944,161 @@ mod tests {
         assert!(
             bad_msg_recover.is_none(),
             "secp256k1_recover must reject a digest of incorrect length"
+        );
+    }
+
+    #[test]
+    fn test_crypto_512_bit_hashes_and_segments() {
+        let head = |h: [u8; 64]| hex::encode(&h[..16]);
+        assert_eq!(
+            head(crypto::sha512(b"abc")),
+            "ddaf35a193617abacc417349ae204131"
+        );
+        assert_eq!(
+            head(crypto::sha3_512(b"abc")),
+            "b751850b1a57168a5693cd924b6b096e"
+        );
+        assert_eq!(
+            head(crypto::blake2b_512(b"abc")),
+            "ba80a53f981c4d0d6a2797b69f12f6e9"
+        );
+        assert_eq!(
+            crypto::sha256_multi(&[b"a", b"", b"bc"]).0,
+            crypto::sha256(b"abc").0
+        );
+        assert_eq!(
+            crypto::keccak256_multi(&[b"ab", b"c"]).0,
+            crypto::keccak256(b"abc").0
+        );
+        assert_eq!(crypto::sha256_multi(&[]).0, crypto::sha256(b"").0);
+    }
+
+    #[test]
+    fn test_crypto_hmac_and_hkdf_match_published_vectors() {
+        // RFC 4231 cases 2 and 6 (a key longer than a block), RFC 5869 A.1 and A.3 (no salt).
+        assert_eq!(
+            hex::encode(crypto::hmac_sha256(
+                b"Jefe",
+                b"what do ya want for nothing?"
+            )),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+        assert_eq!(
+            hex::encode(crypto::hmac_sha256(
+                &[0xaa; 131],
+                b"Test Using Larger Than Block-Size Key - Hash Key First"
+            )),
+            "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+        );
+        let salt = hex::decode("000102030405060708090a0b0c").unwrap();
+        let info = hex::decode("f0f1f2f3f4f5f6f7f8f9").unwrap();
+        assert_eq!(
+            hex::encode(crypto::hkdf_sha256::<42>(&[0x0b; 22], &salt, &info).unwrap()),
+            "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+        );
+        assert_eq!(
+            hex::encode(crypto::hkdf_sha256::<42>(&[0x0b; 22], b"", b"").unwrap()),
+            "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
+        );
+        assert!(crypto::hkdf_sha256::<0>(b"k", b"", b"").is_none());
+        assert!(crypto::hkdf_sha256::<8161>(b"k", b"", b"").is_none());
+    }
+
+    fn four_leaves() -> ([[u8; 32]; 4], [u8; 32], [[u8; 32]; 2]) {
+        let leaves = [0u8, 1, 2, 3].map(|i| crypto::sha256(&[i]).0);
+        let left = crypto::sha256_multi(&[&leaves[0], &leaves[1]]).0;
+        let right = crypto::sha256_multi(&[&leaves[2], &leaves[3]]).0;
+        (
+            leaves,
+            crypto::sha256_multi(&[&left, &right]).0,
+            [leaves[3], left],
+        )
+    }
+
+    #[test]
+    fn test_crypto_merkle_binds_the_index() {
+        let (leaves, root, siblings) = four_leaves();
+        for index in 0..16 {
+            assert_eq!(
+                crypto::merkle_verify(&root, &leaves[2], index, &siblings),
+                index == 2
+            );
+        }
+        assert!(!crypto::merkle_verify(&root, &leaves[1], 2, &siblings));
+        assert!(crypto::merkle_verify(&root, &root, 0, &[]));
+    }
+
+    #[test]
+    fn test_crypto_plasma_is_the_named_operators_proof() {
+        use ed25519_dalek::{Signer, SigningKey};
+        let (leaves, root, siblings) = four_leaves();
+        let make = |k: &SigningKey, index: u64| {
+            let mut p = vec![1u8];
+            p.extend(root);
+            p.extend(leaves[2]);
+            p.extend(index.to_be_bytes());
+            p.extend([0, 2]);
+            siblings.iter().for_each(|s| p.extend(s));
+            p.push(32);
+            p.extend(k.verifying_key().to_bytes());
+            p.extend(k.sign(&root).to_bytes());
+            p
+        };
+        let (operator, other) = (
+            SigningKey::from_bytes(&[4; 32]),
+            SigningKey::from_bytes(&[5; 32]),
+        );
+        let key = operator.verifying_key().to_bytes();
+        let want = crypto::PlasmaClaim {
+            root,
+            leaf: leaves[2],
+            index: 2,
+        };
+        assert_eq!(crypto::plasma_verify(&make(&operator, 2), &key), Some(want));
+        assert_eq!(crypto::plasma_verify(&make(&other, 2), &key), None);
+        assert_eq!(crypto::plasma_verify(&make(&operator, 6), &key), None);
+        assert_eq!(crypto::plasma_verify(&make(&operator, 2)[..90], &key), None);
+        assert_eq!(crypto::plasma_verify(b"", &key), None);
+        assert!(crypto::ed25519_verify_hash(
+            &root,
+            &operator.sign(&root).to_bytes(),
+            &key
+        ));
+        assert!(!crypto::ed25519_verify_hash(
+            &leaves[0],
+            &operator.sign(&root).to_bytes(),
+            &key
+        ));
+    }
+
+    #[test]
+    fn test_crypto_contract_address_is_the_nodes() {
+        // The node's own derivation: protocol.ComputeContractAddress.
+        let alice = Address::from_str("acc://alice.acme").unwrap();
+        let got = crypto::contract_address(&alice, b"salt").unwrap();
+        assert_eq!(
+            got.as_bytes(),
+            b"acc://c800969f41e1df9a5ed06ae2703d88df940d16513.acme"
+        );
+        assert!(crypto::contract_address(&alice, b"").is_none());
+        assert!(crypto::contract_address(&alice, &[1; 33]).is_none());
+        assert!(crypto::contract_address(&Address::empty(), b"salt").is_none());
+    }
+
+    #[test]
+    fn test_crypto_bls_aggregate_refuses_a_repeated_message() {
+        let (keys, sig) = ([[0u8; 48]; 2], [0u8; 96]);
+        assert_eq!(
+            crypto::bls12_381_verify_aggregate(&keys, &[b"a", b"b"], &sig),
+            Ok(false)
+        );
+        assert_eq!(
+            crypto::bls12_381_verify_aggregate(&keys, &[b"a", b"a"], &sig),
+            Err(Error::InvalidArgument)
+        );
+        assert_eq!(
+            crypto::bls12_381_verify_aggregate(&[], &[], &sig),
+            Err(Error::InvalidArgument)
         );
     }
 

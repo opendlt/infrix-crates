@@ -10,6 +10,53 @@
       },
       "helper": "#[governed]",
       "sdk": "rust"
+    },
+    {
+      "goal": {
+        "customParams": {
+          "action": "issue_tokens",
+          "params": {
+            "amount": "340282366920938463463374607431768211461",
+            "issuer": "acc://a.acme/token",
+            "recipient": "acc://b.acme/tokens"
+          },
+          "subsystem": "l0"
+        },
+        "type": "SUBSYSTEM_ACTION"
+      },
+      "helper": "l0::mint",
+      "sdk": "rust"
+    },
+    {
+      "goal": {
+        "customParams": {
+          "action": "burn_tokens",
+          "params": {
+            "account": "acc://a.acme/tokens",
+            "amount": "25"
+          },
+          "subsystem": "l0"
+        },
+        "type": "SUBSYSTEM_ACTION"
+      },
+      "helper": "l0::burn",
+      "sdk": "rust"
+    },
+    {
+      "goal": {
+        "customParams": {
+          "action": "add_credits",
+          "params": {
+            "credits": "500",
+            "from": "acc://a.acme/tokens",
+            "to": "acc://a.acme/book/1"
+          },
+          "subsystem": "l0"
+        },
+        "type": "SUBSYSTEM_ACTION"
+      },
+      "helper": "l0::add_credits",
+      "sdk": "rust"
     }
   ]
 }
