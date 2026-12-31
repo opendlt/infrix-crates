@@ -1940,6 +1940,48 @@ pub mod storage {
         unsafe { host::host_storage_has(key.as_ptr(), key.len() as u32) != 0 }
     }
 
+    /// The size of a stored value, or `None` when the key does not exist.
+    #[cfg(feature = "alloc")]
+    pub fn size(key: &[u8]) -> Option<usize> {
+        get(key).map(|value| value.len())
+    }
+
+    /// One typed value under a fixed key.
+    pub struct StorageValue<'a, T> {
+        key: &'a [u8],
+        kind: core::marker::PhantomData<T>,
+    }
+
+    impl<'a, T: Encode + Decode> StorageValue<'a, T> {
+        /// The value stored under `key`.
+        pub const fn new(key: &'a [u8]) -> Self {
+            Self {
+                key,
+                kind: core::marker::PhantomData,
+            }
+        }
+
+        /// The value, or `None` when it was never set or does not decode as `T`.
+        pub fn get(&self) -> Option<T> {
+            get_decoded(self.key)
+        }
+
+        /// Set the value.
+        pub fn set(&self, value: &T) -> Result<(), Error> {
+            set_encoded(self.key, value)
+        }
+
+        /// Delete the value.
+        pub fn delete(&self) {
+            delete(self.key);
+        }
+
+        /// Whether a value is stored.
+        pub fn exists(&self) -> bool {
+            has(self.key)
+        }
+    }
+
     /// Storage map helper for key-value mappings
     pub struct StorageMap<'a> {
         prefix: &'a [u8],
@@ -1960,12 +2002,11 @@ pub mod storage {
         }
 
         /// Get a value from the map
-        pub fn get(&self, key: &[u8]) -> Option<usize> {
+        #[cfg(feature = "alloc")]
+        pub fn get(&self, key: &[u8]) -> Option<alloc::vec::Vec<u8>> {
             let mut key_buffer = [0u8; 512];
             let key_len = self.build_key(key, &mut key_buffer);
-
-            let mut value_buffer = [0u8; MAX_VALUE_SIZE];
-            get_into(&key_buffer[..key_len], &mut value_buffer)
+            get(&key_buffer[..key_len])
         }
 
         /// Get and decode a value from the map
@@ -2140,6 +2181,22 @@ pub mod env {
         let len = unsafe { host::host_env_tx_info(buffer.as_mut_ptr()) };
         buffer.truncate(len.max(0) as usize);
         buffer
+    }
+
+    /// The account that started the transaction, however deep this call stands.
+    #[cfg(feature = "alloc")]
+    pub fn origin() -> Address {
+        origin_in(&tx_info_json())
+    }
+
+    #[cfg(feature = "alloc")]
+    pub(crate) fn origin_in(tx_info: &[u8]) -> Address {
+        core::str::from_utf8(tx_info)
+            .ok()
+            .and_then(|json| json.split("\"origin\":\"").nth(1))
+            .and_then(|rest| rest.split('"').next())
+            .and_then(Address::from_str)
+            .unwrap_or_default()
     }
 
     /// The largest environment record the host writes.
@@ -2758,6 +2815,121 @@ pub mod l0 {
                 response,
             )
         })
+    }
+
+    // The ledger acts. Each submits a CHILD INTENT of this contract's own and answers
+    // that intent's id: the network is written when the intent has run its plan. The
+    // manifest must declare `intent:submit` and the capability each function names.
+
+    #[cfg(feature = "alloc")]
+    fn ledger_act(action: &str, params: &[(&str, &str)]) -> Result<alloc::string::String, Error> {
+        use crate::governance::push_json_string;
+        let mut out = alloc::vec::Vec::new();
+        out.extend_from_slice(b"{\"subsystem\":\"l0\",\"action\":");
+        push_json_string(&mut out, action);
+        out.extend_from_slice(b",\"params\":{");
+        for (i, (key, value)) in params.iter().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            }
+            push_json_string(&mut out, key);
+            out.push(b':');
+            push_json_string(&mut out, value);
+        }
+        out.extend_from_slice(b"}}");
+        crate::governance::submit_intent("SUBSYSTEM_ACTION", &out)
+    }
+
+    #[cfg(feature = "alloc")]
+    fn text(url: &Address) -> Result<&str, Error> {
+        core::str::from_utf8(url.as_bytes()).map_err(|_| Error::InvalidArgument)
+    }
+
+    /// `amount` in decimal digits, as the node reads it.
+    #[cfg(feature = "alloc")]
+    fn decimal(amount: &U256) -> alloc::string::String {
+        let mut rest = amount.to_be_bytes();
+        let mut digits = alloc::vec::Vec::new();
+        while digits.is_empty() || rest.iter().any(|b| *b != 0) {
+            let mut carry = 0u32;
+            for b in rest.iter_mut() {
+                let n = carry * 256 + *b as u32;
+                *b = (n / 10) as u8;
+                carry = n % 10;
+            }
+            digits.push(b'0' + carry as u8);
+        }
+        digits.iter().rev().map(|d| *d as char).collect()
+    }
+
+    /// Issue `amount` of the token `issuer` to the token account `to` (`token:mint`).
+    #[cfg(feature = "alloc")]
+    pub fn mint(
+        issuer: &Address,
+        to: &Address,
+        amount: &U256,
+    ) -> Result<alloc::string::String, Error> {
+        let amount = decimal(amount);
+        ledger_act(
+            "issue_tokens",
+            &[
+                ("issuer", text(issuer)?),
+                ("recipient", text(to)?),
+                ("amount", &amount),
+            ],
+        )
+    }
+
+    /// Burn `amount` from the token account `account` (`token:burn`).
+    #[cfg(feature = "alloc")]
+    pub fn burn(account: &Address, amount: &U256) -> Result<alloc::string::String, Error> {
+        let amount = decimal(amount);
+        ledger_act("burn_tokens", &[("account", text(account)?), ("amount", &amount)])
+    }
+
+    /// Buy `credits` for the key page `page`, paid from the ACME account `from`
+    /// (`credits:add`).
+    #[cfg(feature = "alloc")]
+    pub fn add_credits(
+        from: &Address,
+        page: &Address,
+        credits: u64,
+    ) -> Result<alloc::string::String, Error> {
+        let credits = decimal(&U256::from(credits));
+        ledger_act(
+            "add_credits",
+            &[("from", text(from)?), ("to", text(page)?), ("credits", &credits)],
+        )
+    }
+
+    /// The credits a key page or lite identity holds; 0 when there is no such account.
+    pub fn get_credits(url: &Address) -> u64 {
+        get_account(url).map_or(0, |account| account.credit_balance)
+    }
+
+    /// The key books a key page delegates to. Needs what [`key_page_signers_json`] needs.
+    #[cfg(feature = "alloc")]
+    pub fn get_delegates(page: &Address) -> Result<alloc::vec::Vec<Address>, Error> {
+        delegates_in(&key_page_signers_json(page)?)
+    }
+
+    #[cfg(feature = "alloc")]
+    pub(crate) fn delegates_in(signers_json: &[u8]) -> Result<alloc::vec::Vec<Address>, Error> {
+        let json = core::str::from_utf8(signers_json).map_err(|_| Error::DecodingError)?;
+        let mut out = alloc::vec::Vec::new();
+        for part in json.split("\"delegate\":\"").skip(1) {
+            let url = part.split('"').next().unwrap_or("");
+            if !url.is_empty() {
+                out.push(Address::from_bytes(url.as_bytes()).ok_or(Error::DecodingError)?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Queue `data` as one more entry of a data account (`data:write`).
+    #[cfg(feature = "alloc")]
+    pub fn append_data(url: &Address, data: &[u8]) -> Result<(), Error> {
+        queue_data(url, &[data], "", false)
     }
 
     /// Authority information for an L0 account
@@ -3403,24 +3575,24 @@ pub mod tokens {
     pub mod acu20 {
         use super::*;
 
-        /// Function selector for `name()`
-        pub const NAME_SELECTOR: u32 = 0x06fdde03;
-        /// Function selector for `symbol()`
-        pub const SYMBOL_SELECTOR: u32 = 0x95d89b41;
-        /// Function selector for `decimals()`
-        pub const DECIMALS_SELECTOR: u32 = 0x313ce567;
-        /// Function selector for `totalSupply()`
-        pub const TOTAL_SUPPLY_SELECTOR: u32 = 0x18160ddd;
-        /// Function selector for `balanceOf(address)`
-        pub const BALANCE_OF_SELECTOR: u32 = 0x70a08231;
-        /// Function selector for `transfer(address,uint256)`
-        pub const TRANSFER_SELECTOR: u32 = 0xa9059cbb;
-        /// Function selector for `approve(address,uint256)`
-        pub const APPROVE_SELECTOR: u32 = 0x095ea7b3;
-        /// Function selector for `allowance(address,address)`
-        pub const ALLOWANCE_SELECTOR: u32 = 0xdd62ed3e;
-        /// Function selector for `transferFrom(address,address,uint256)`
-        pub const TRANSFER_FROM_SELECTOR: u32 = 0x23b872dd;
+        /// Selector of `name`
+        pub const NAME_SELECTOR: u32 = crate::utils::selector("name");
+        /// Selector of `symbol`
+        pub const SYMBOL_SELECTOR: u32 = crate::utils::selector("symbol");
+        /// Selector of `decimals`
+        pub const DECIMALS_SELECTOR: u32 = crate::utils::selector("decimals");
+        /// Selector of `total_supply`
+        pub const TOTAL_SUPPLY_SELECTOR: u32 = crate::utils::selector("total_supply");
+        /// Selector of `balance_of`
+        pub const BALANCE_OF_SELECTOR: u32 = crate::utils::selector("balance_of");
+        /// Selector of `transfer`
+        pub const TRANSFER_SELECTOR: u32 = crate::utils::selector("transfer");
+        /// Selector of `approve`
+        pub const APPROVE_SELECTOR: u32 = crate::utils::selector("approve");
+        /// Selector of `allowance`
+        pub const ALLOWANCE_SELECTOR: u32 = crate::utils::selector("allowance");
+        /// Selector of `transfer_from`
+        pub const TRANSFER_FROM_SELECTOR: u32 = crate::utils::selector("transfer_from");
 
         /// Transfer event signature
         pub const TRANSFER_EVENT: u32 = 0xddf252ad;
@@ -3621,24 +3793,24 @@ pub mod tokens {
     pub mod acu721 {
         use super::*;
 
-        /// Function selector for `ownerOf(uint256)`
-        pub const OWNER_OF_SELECTOR: u32 = 0x6352211e;
-        /// Function selector for `balanceOf(address)`
-        pub const BALANCE_OF_SELECTOR: u32 = 0x70a08231;
-        /// Function selector for `approve(address,uint256)`
-        pub const APPROVE_SELECTOR: u32 = 0x095ea7b3;
-        /// Function selector for `getApproved(uint256)`
-        pub const GET_APPROVED_SELECTOR: u32 = 0x081812fc;
-        /// Function selector for `setApprovalForAll(address,bool)`
-        pub const SET_APPROVAL_FOR_ALL_SELECTOR: u32 = 0xa22cb465;
-        /// Function selector for `isApprovedForAll(address,address)`
-        pub const IS_APPROVED_FOR_ALL_SELECTOR: u32 = 0xe985e9c5;
-        /// Function selector for `transferFrom(address,address,uint256)`
-        pub const TRANSFER_FROM_SELECTOR: u32 = 0x23b872dd;
-        /// Function selector for `safeTransferFrom(address,address,uint256)`
-        pub const SAFE_TRANSFER_FROM_SELECTOR: u32 = 0x42842e0e;
-        /// Function selector for `tokenURI(uint256)`
-        pub const TOKEN_URI_SELECTOR: u32 = 0xc87b56dd;
+        /// Selector of `owner_of`
+        pub const OWNER_OF_SELECTOR: u32 = crate::utils::selector("owner_of");
+        /// Selector of `balance_of`
+        pub const BALANCE_OF_SELECTOR: u32 = crate::utils::selector("balance_of");
+        /// Selector of `approve`
+        pub const APPROVE_SELECTOR: u32 = crate::utils::selector("approve");
+        /// Selector of `get_approved`
+        pub const GET_APPROVED_SELECTOR: u32 = crate::utils::selector("get_approved");
+        /// Selector of `set_approval_for_all`
+        pub const SET_APPROVAL_FOR_ALL_SELECTOR: u32 = crate::utils::selector("set_approval_for_all");
+        /// Selector of `is_approved_for_all`
+        pub const IS_APPROVED_FOR_ALL_SELECTOR: u32 = crate::utils::selector("is_approved_for_all");
+        /// Selector of `transfer_from`
+        pub const TRANSFER_FROM_SELECTOR: u32 = crate::utils::selector("transfer_from");
+        /// Selector of `safe_transfer_from`
+        pub const SAFE_TRANSFER_FROM_SELECTOR: u32 = crate::utils::selector("safe_transfer_from");
+        /// Selector of `token_uri`
+        pub const TOKEN_URI_SELECTOR: u32 = crate::utils::selector("token_uri");
 
         /// Transfer event signature
         pub const TRANSFER_EVENT: u32 = 0xddf252ad;
@@ -3916,20 +4088,20 @@ pub mod tokens {
     pub mod acu1155 {
         use super::*;
 
-        /// Function selector for `balanceOf(address,uint256)`
-        pub const BALANCE_OF_SELECTOR: u32 = 0x00fdd58e;
-        /// Function selector for `balanceOfBatch(address[],uint256[])`
-        pub const BALANCE_OF_BATCH_SELECTOR: u32 = 0x4e1273f4;
-        /// Function selector for `setApprovalForAll(address,bool)`
-        pub const SET_APPROVAL_FOR_ALL_SELECTOR: u32 = 0xa22cb465;
-        /// Function selector for `isApprovedForAll(address,address)`
-        pub const IS_APPROVED_FOR_ALL_SELECTOR: u32 = 0xe985e9c5;
-        /// Function selector for `safeTransferFrom(address,address,uint256,uint256,bytes)`
-        pub const SAFE_TRANSFER_FROM_SELECTOR: u32 = 0xf242432a;
-        /// Function selector for `safeBatchTransferFrom(address,address,uint256[],uint256[],bytes)`
-        pub const SAFE_BATCH_TRANSFER_FROM_SELECTOR: u32 = 0x2eb2c2d6;
-        /// Function selector for `uri(uint256)`
-        pub const URI_SELECTOR: u32 = 0x0e89341c;
+        /// Selector of `balance_of`
+        pub const BALANCE_OF_SELECTOR: u32 = crate::utils::selector("balance_of");
+        /// Selector of `balance_of_batch`
+        pub const BALANCE_OF_BATCH_SELECTOR: u32 = crate::utils::selector("balance_of_batch");
+        /// Selector of `set_approval_for_all`
+        pub const SET_APPROVAL_FOR_ALL_SELECTOR: u32 = crate::utils::selector("set_approval_for_all");
+        /// Selector of `is_approved_for_all`
+        pub const IS_APPROVED_FOR_ALL_SELECTOR: u32 = crate::utils::selector("is_approved_for_all");
+        /// Selector of `safe_transfer_from`
+        pub const SAFE_TRANSFER_FROM_SELECTOR: u32 = crate::utils::selector("safe_transfer_from");
+        /// Selector of `safe_batch_transfer_from`
+        pub const SAFE_BATCH_TRANSFER_FROM_SELECTOR: u32 = crate::utils::selector("safe_batch_transfer_from");
+        /// Selector of `uri`
+        pub const URI_SELECTOR: u32 = crate::utils::selector("uri");
 
         /// TransferSingle event signature
         pub const TRANSFER_SINGLE_EVENT: u32 = 0xc3d58168;
@@ -4256,6 +4428,19 @@ pub mod security {
 pub mod utils {
     use super::*;
 
+    /// The selector the node and `#[contract_impl]` dispatch a function by: FNV-1a over
+    /// its name alone, not its argument types.
+    pub const fn selector(name: &str) -> u32 {
+        let bytes = name.as_bytes();
+        let mut hash: u32 = 0x811c_9dc5;
+        let mut i = 0;
+        while i < bytes.len() {
+            hash = (hash ^ bytes[i] as u32).wrapping_mul(0x0100_0193);
+            i += 1;
+        }
+        hash
+    }
+
     /// Calculate a storage slot for a mapping
     ///
     /// Uses keccak256(key || slot) similar to Solidity storage layout.
@@ -4374,6 +4559,44 @@ mod tests {
         assert_eq!(l0::queue_set_key_delegate(&a, &h, None), Err(refused));
         assert_eq!(l0::queue_remove_key(&a, &h), Err(refused));
         assert_eq!(l0::queue_page_thresholds(&a, 1, 0, 0), Err(refused));
+        assert_eq!(l0::append_data(&a, b"one"), Err(refused));
+    }
+
+    #[test]
+    fn a_page_read_the_host_refuses_holds_no_credits_and_no_delegates() {
+        let page = Address::from_bytes(b"acc://writer.acme/book/1").unwrap();
+        assert_eq!(l0::get_credits(&page), 0);
+        assert!(l0::get_delegates(&page).is_err());
+    }
+
+    #[test]
+    fn a_token_selector_is_the_hash_the_node_dispatches_by() {
+        // the values infrix-core's runtime.FunctionSelector gives these names
+        assert_eq!(utils::selector(""), 0x811c_9dc5);
+        assert_eq!(utils::selector("a"), 0xe40c_292c);
+        assert_eq!(tokens::acu20::TRANSFER_SELECTOR, utils::selector("transfer"));
+        assert_eq!(tokens::acu721::OWNER_OF_SELECTOR, utils::selector("owner_of"));
+        assert_ne!(tokens::acu20::TRANSFER_SELECTOR, 0xa905_9cbb);
+    }
+
+    #[test]
+    fn the_origin_is_read_from_the_transaction_record() {
+        let record = br#"{"gasLimit":5,"hash":"00","origin":"acc://a.acme","value":"0"}"#;
+        assert_eq!(env::origin_in(record), Address::from_str("acc://a.acme").unwrap());
+        assert!(env::origin_in(br#"{"origin":""}"#).is_empty());
+        assert!(env::origin_in(b"").is_empty());
+    }
+
+    #[test]
+    fn delegates_are_the_books_a_page_names() {
+        let book = |s: &str| Address::from_str(s).unwrap();
+        let json = br#"{"signers":[{"delegate":"acc://a.acme/book","publicKeyHash":"aa"},{"delegate":"","publicKeyHash":"bb"},{"delegate":"acc://b.acme/book","publicKeyHash":""}]}"#;
+        assert_eq!(
+            l0::delegates_in(json),
+            Ok(alloc::vec![book("acc://a.acme/book"), book("acc://b.acme/book")])
+        );
+        assert_eq!(l0::delegates_in(br#"{"signers":[]}"#), Ok(alloc::vec![]));
+        assert_eq!(l0::delegates_in(&[0xff]), Err(Error::DecodingError));
     }
 
     #[test]

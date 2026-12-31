@@ -406,7 +406,7 @@ pub fn serialize_call_goal(contract_address: &str, function_name: &str) -> Vec<u
 }
 
 /// Appends `s` as a JSON string literal (RFC 8259 escaping).
-fn push_json_string(out: &mut Vec<u8>, s: &str) {
+pub(crate) fn push_json_string(out: &mut Vec<u8>, s: &str) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     out.push(b'"');
     for c in s.chars() {
@@ -828,6 +828,35 @@ mod wire_shape_tests {
         );
     }
 
+    /// The goals l0::mint, l0::burn and l0::add_credits submit.
+    fn ledger_act_emissions() -> Vec<Value> {
+        let at = |s: &str| crate::Address::from_str(s).expect("a URL");
+        // above 2^128, so an amount written in hexadecimal would show here
+        let big = crate::U256 { high: 1, low: 5 };
+        let _ = crate::host::last_intent_submission_for_test();
+        let mut out = Vec::new();
+        let mut record = |helper: &str, answer: Result<String, Error>| {
+            assert!(answer.is_err(), "the native host refuses child-intent submission");
+            let (goal, params) = crate::host::last_intent_submission_for_test()
+                .unwrap_or_else(|| panic!("{helper} handed nothing to the host"));
+            let params: Value = serde_json::from_slice(&params).expect("valid JSON");
+            assert!(shape_problems(&goal, &params).is_empty(), "{helper}: {params}");
+            out.push(json!({"sdk": "rust", "helper": helper, "goal": {"type": goal, "customParams": params}}));
+        };
+        record("l0::mint", crate::l0::mint(&at("acc://a.acme/token"), &at("acc://b.acme/tokens"), &big));
+        record("l0::burn", crate::l0::burn(&at("acc://a.acme/tokens"), &crate::U256::from(25u64)));
+        record("l0::add_credits", crate::l0::add_credits(&at("acc://a.acme/tokens"), &at("acc://a.acme/book/1"), 500));
+        out
+    }
+
+    #[test]
+    fn test_ledger_acts_write_a_decimal_amount() {
+        let all = ledger_act_emissions();
+        assert_eq!(all[0]["goal"]["customParams"]["params"]["amount"], "340282366920938463463374607431768211461");
+        assert_eq!(all[1]["goal"]["customParams"]["params"]["amount"], "25");
+        assert_eq!(all[2]["goal"]["customParams"]["params"]["credits"], "500");
+    }
+
     #[test]
     fn test_governed_macro_emits_a_call_goal_the_node_accepts() {
         #[crate::governed]
@@ -863,11 +892,13 @@ mod wire_shape_tests {
         // Record what was emitted for infrix-core's fence, which feeds this file
         // to the node's own admission validator. Refresh after an intentional
         // change with INFRIX_UPDATE_GOAL_EMISSIONS=1.
-        let rendered = json!({"emissions": [{
+        let mut emissions = vec![json!({
             "sdk": "rust",
             "helper": "#[governed]",
             "goal": {"type": goal, "customParams": params},
-        }]});
+        })];
+        emissions.extend(ledger_act_emissions());
+        let rendered = json!({ "emissions": emissions });
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/goal-emissions.json");
         if std::env::var("INFRIX_UPDATE_GOAL_EMISSIONS").as_deref() == Ok("1") {
             let mut text = serde_json::to_string_pretty(&rendered).expect("serialisable");
