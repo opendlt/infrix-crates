@@ -590,6 +590,82 @@ mod host {
             grantee_len: u32,
             output_ptr: *mut u8,
         ) -> i32;
+        // Governance: a write is a child intent (it answers the child intent's id); a
+        // read is bounded to what the calling contract may see.
+        pub fn host_governance_get_intent_status(
+            intent_id_ptr: *const u8,
+            intent_id_len: u32,
+            output_ptr: *mut u8,
+            output_max: u32,
+        ) -> i32;
+        pub fn host_governance_create_object(
+            type_ptr: *const u8,
+            type_len: u32,
+            fields_ptr: *const u8,
+            fields_len: u32,
+            output_ptr: *mut u8,
+            output_max: u32,
+        ) -> i32;
+        pub fn host_governance_transition_object(
+            type_ptr: *const u8,
+            type_len: u32,
+            id_ptr: *const u8,
+            id_len: u32,
+            state_ptr: *const u8,
+            state_len: u32,
+            output_ptr: *mut u8,
+            output_max: u32,
+        ) -> i32;
+        pub fn host_governance_has_capability(
+            identity_ptr: *const u8,
+            identity_len: u32,
+            cap_ptr: *const u8,
+            cap_len: u32,
+        ) -> i32;
+        pub fn host_governance_grant_capability(
+            grantee_ptr: *const u8,
+            grantee_len: u32,
+            caps_ptr: *const u8,
+            caps_len: u32,
+            target_ptr: *const u8,
+            target_len: u32,
+            stage_ptr: *const u8,
+            stage_len: u32,
+            purpose_ptr: *const u8,
+            purpose_len: u32,
+            output_ptr: *mut u8,
+            output_max: u32,
+        ) -> i32;
+        pub fn host_governance_has_role(
+            identity_ptr: *const u8,
+            identity_len: u32,
+            role_ptr: *const u8,
+            role_len: u32,
+        ) -> i32;
+        pub fn host_governance_require_approval(
+            role_ptr: *const u8,
+            role_len: u32,
+            threshold: u32,
+        ) -> i32;
+        pub fn host_governance_get_evidence(
+            intent_id_ptr: *const u8,
+            intent_id_len: u32,
+            output_ptr: *mut u8,
+            output_max: u32,
+        ) -> i32;
+        pub fn host_credential_status(id_ptr: *const u8, id_len: u32, output_ptr: *mut u8) -> i32;
+        pub fn host_verify_credential(
+            id_ptr: *const u8,
+            id_len: u32,
+            type_ptr: *const u8,
+            type_len: u32,
+            output_ptr: *mut u8,
+        ) -> i32;
+        pub fn host_zkp_verify(
+            request_ptr: *const u8,
+            request_len: u32,
+            output_ptr: *mut u8,
+        ) -> i32;
     }
 }
 
@@ -832,6 +908,117 @@ mod host {
     pub unsafe fn host_capability_query(
         _grantee_ptr: *const u8,
         _grantee_len: u32,
+        _output_ptr: *mut u8,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_get_intent_status(
+        _intent_id_ptr: *const u8,
+        _intent_id_len: u32,
+        _output_ptr: *mut u8,
+        _output_max: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_create_object(
+        _type_ptr: *const u8,
+        _type_len: u32,
+        _fields_ptr: *const u8,
+        _fields_len: u32,
+        _output_ptr: *mut u8,
+        _output_max: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_transition_object(
+        _type_ptr: *const u8,
+        _type_len: u32,
+        _id_ptr: *const u8,
+        _id_len: u32,
+        _state_ptr: *const u8,
+        _state_len: u32,
+        _output_ptr: *mut u8,
+        _output_max: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_has_capability(
+        _identity_ptr: *const u8,
+        _identity_len: u32,
+        _cap_ptr: *const u8,
+        _cap_len: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_grant_capability(
+        _grantee_ptr: *const u8,
+        _grantee_len: u32,
+        _caps_ptr: *const u8,
+        _caps_len: u32,
+        _target_ptr: *const u8,
+        _target_len: u32,
+        _stage_ptr: *const u8,
+        _stage_len: u32,
+        _purpose_ptr: *const u8,
+        _purpose_len: u32,
+        _output_ptr: *mut u8,
+        _output_max: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_has_role(
+        _identity_ptr: *const u8,
+        _identity_len: u32,
+        _role_ptr: *const u8,
+        _role_len: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_require_approval(
+        _role_ptr: *const u8,
+        _role_len: u32,
+        _threshold: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_governance_get_evidence(
+        _intent_id_ptr: *const u8,
+        _intent_id_len: u32,
+        _output_ptr: *mut u8,
+        _output_max: u32,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_credential_status(
+        _id_ptr: *const u8,
+        _id_len: u32,
+        _output_ptr: *mut u8,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_verify_credential(
+        _id_ptr: *const u8,
+        _id_len: u32,
+        _type_ptr: *const u8,
+        _type_len: u32,
+        _output_ptr: *mut u8,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_zkp_verify(
+        _request_ptr: *const u8,
+        _request_len: u32,
         _output_ptr: *mut u8,
     ) -> i32 {
         -1
@@ -2754,6 +2941,21 @@ pub mod events {
 /// Cryptographic operations
 pub mod crypto {
     use super::*;
+
+    /// Verify the proof a JSON request describes. Its `system` is groth16,
+    /// groth16-batch, plonk, bbs-signature, bbs-proof, vc or vp. A request the node
+    /// cannot read is false. Needs the `"crypto:verify"` capability.
+    pub fn zkp_verify(request_json: &[u8]) -> bool {
+        let mut output = [0u8; 1];
+        let ran = unsafe {
+            host::host_zkp_verify(
+                request_json.as_ptr(),
+                request_json.len() as u32,
+                output.as_mut_ptr(),
+            )
+        };
+        ran == 1 && output[0] == 1
+    }
 
     /// Compute SHA-256 hash
     pub fn sha256(data: &[u8]) -> Hash {

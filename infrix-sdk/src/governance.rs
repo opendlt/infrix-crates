@@ -2,56 +2,26 @@
 //!
 //! # What a contract may and may not do
 //!
-//! The platform decided this, and states it in code
-//! (`pkg/executor/wazero_infrix_module.go`, "Object / capability write family"):
+//! **A contract may READ governance state, and may change it only by submitting a
+//! CHILD INTENT.** A direct write inside an already-governed call would have no
+//! plan, no approvals and no evidence of its own, so the platform serves none.
 //!
-//! > A contract may NOT mutate objects / capabilities directly — the spine
-//! > requires those mutations to flow through a governed intent with its own
-//! > plan, approval, and evidence. The production runtime refuses them so a
-//! > contract cannot bypass the governance spine.
+//! * **Reads** ([`get_object`], [`query_objects`], [`has_capability`], [`has_role`],
+//!   [`get_intent_status`], [`get_evidence`], [`credential_status`], ...) are bounded
+//!   to what the calling contract may see, and object fields it holds no grant for
+//!   come back redacted.
+//! * **Writes** ([`create_object`], [`transition_object`], [`grant_capability`], and
+//!   [`submit_intent`] for any other goal) submit a child intent and answer ITS id:
+//!   the change happens when that intent has run its plan. Follow it with
+//!   [`get_intent_status`].
+//! * **Refused at compile time**, each with a message saying why: the two writes the
+//!   platform has no typed form for ([`revoke_capability`], [`assign_role`]: use
+//!   [`submit_intent`]), a trust profile read the platform does not serve
+//!   ([`get_trust_profile`]) and one that cannot be bounded to the calling contract
+//!   ([`evaluate_trust`]).
 //!
-//! So the rule is: **a contract may READ governance state, and may not mutate it
-//! DIRECTLY.** Reads are served for real and disclosure-gated — the contract is
-//! the actor, and fields it holds no grant for come back redacted. Direct writes
-//! are refused, deliberately, because a mutation made inside an already-governed
-//! call would have no plan, no approvals and no evidence of its own.
-//!
-//! It does **not** follow that a contract may not initiate governance at all,
-//! and reading it that way was a mistake this module made for one day. The
-//! platform mandates a channel for exactly this — [`submit_intent`], which
-//! submits a CHILD INTENT that runs the full spine and therefore carries its own
-//! plan, approvals and evidence. It is capability-gated on `"intent:submit"`.
-//! The objection to a direct write is precisely what a child intent answers.
-//!
-//! # What changed, and why it was worse before
-//!
-//! Until 2026-09-05 this module offered sixteen functions over host imports the
-//! platform **has never served**. They compiled, they were documented as
-//! ordinary contract API, and every one produced a module that would not LINK —
-//! so a contract author following this file's own example got a build that ran
-//! nowhere, with an error naming a wasm import rather than the thing they did
-//! wrong. Documented, callable, unlinkable is the worst of the three states, and
-//! that is what this module was.
-//!
-//! Now every function here is in exactly one of three classes, and which class
-//! it is in is visible at the call site:
-//!
-//! * **Served** — [`get_object`] and [`has_capability`] call host functions the
-//!   platform really exports, and work.
-//! * **Refused by doctrine** — the six DIRECT write operations. Calling one is a
-//!   COMPILE ERROR that says why a direct mutation is refused and names what to
-//!   do instead: [`submit_intent`].
-//! * **Permitted but not served** — four reads doctrine allows and the platform
-//!   does not yet export.
-//! * **Refused as unboundable** — [`evaluate_trust`], whose substrate exists but
-//!   whose only available signature takes a profile ref the host cannot bound to
-//!   the calling contract. "Not in this shape" is a different answer from "not
-//!   yet", and an implementer owed the difference. Calling one is a compile error too, but a DIFFERENT
-//!   one, because "you may not" and "not yet" are different promises and an
-//!   author is owed the difference.
-//!
-//! `pkg/executor` TestHostImportParity holds this file's host imports against
-//! the module the platform actually serves, so a fourth class cannot appear.
+//! Each function names the manifest capability it needs. infrix-core's
+//! TestHostImportParity holds this crate to every import the platform serves.
 
 #[cfg(feature = "alloc")]
 use alloc::{string::String, vec};
@@ -85,7 +55,7 @@ mod refusal_seal {
     message = "a contract may not mutate governed state DIRECTLY",
     label = "refused: use governance::submit_intent, which runs the full spine",
     note = "A DIRECT mutation would be a governance act with no plan, no approvals and no evidence of its own, so the platform refuses it (pkg/executor/wazero_infrix_module.go).",
-    note = "Use governance::submit_intent instead: a CHILD INTENT runs the full Intent -> Plan -> Approval -> Execution -> Outcome -> Evidence -> Anchor spine, so it has all three. Declare the \"intent:submit\" capability in your contract manifest.",
+    note = "create_object, transition_object and grant_capability submit it for you; for any other goal use governance::submit_intent. A CHILD INTENT runs the full Intent -> Plan -> Approval -> Execution -> Outcome -> Evidence -> Anchor spine, so it has all three. Declare the \"intent:submit\" capability in your contract manifest.",
     note = "Reads are allowed too: governance::get_object, governance::query_objects, governance::has_capability."
 )]
 pub trait AContractMayNotInitiateGovernance: refusal_seal::Sealed {}
@@ -100,7 +70,7 @@ pub trait AContractMayNotInitiateGovernance: refusal_seal::Sealed {}
     message = "this governance read is permitted but the platform does not serve it yet",
     label = "not implemented — this is a gap, not a prohibition",
     note = "A contract MAY read governance state; the platform's \"infrix\" host module exports no import for this one.",
-    note = "Served reads today: get_object, query_objects, capability_grants, has_capability, evaluate_policy, approvals_satisfied.",
+    note = "Served reads: get_object, query_objects, capability_grants, has_capability, has_role, get_intent_status, get_evidence, credential_status, verify_credential, evaluate_policy, approvals_satisfied.",
     note = "Tracked as matrix row A.ABI.GOVERNANCE.CONTRACTREADS."
 )]
 pub trait ThePlatformDoesNotServeThisRead: refusal_seal::Sealed {}
@@ -197,43 +167,208 @@ pub fn capability_grants(identity: &str) -> Result<Vec<u8>, Error> {
     Ok(output)
 }
 
-/// Whether an identity holds a capability.
+/// Whether an identity holds a capability through an active, unexpired,
+/// UNCONDITIONAL grant in scope for this contract. An empty identity is the caller.
 ///
-/// Built on [`capability_grants`] rather than on a host function of its own: the
-/// platform serves the grant list, and asking it a yes/no question is the
-/// caller's work, not a second host import to keep in step with the first.
-///
-/// A read that FAILS answers `false`. That is the fail-closed reading and the
-/// only safe one — a contract must never treat "I could not find out" as "yes".
+/// A grant carrying a condition is not counted: its condition is judged when the
+/// capability is exercised. Any answer but a definite yes is false. Needs
+/// `"capability:read"`.
 pub fn has_capability(identity: &str, capability: &str) -> bool {
-    let grants = match capability_grants(identity) {
-        Ok(g) => g,
-        Err(_) => return false,
+    let answer = unsafe {
+        host::host_governance_has_capability(
+            identity.as_ptr(),
+            identity.len() as u32,
+            capability.as_ptr(),
+            capability.len() as u32,
+        )
     };
-    // The grant list is JSON. A capability is present when its exact quoted
-    // form appears; quoting is what stops "storage:read" matching
-    // "storage:read_extended".
-    let needle = {
-        let mut q = String::with_capacity(capability.len() + 2);
-        q.push('"');
-        q.push_str(capability);
-        q.push('"');
-        q
-    };
-    contains(&grants, needle.as_bytes())
+    answer == 1
 }
 
-/// Naive substring search, so this module needs no allocator-heavy helpers and
-/// no dependency beyond core.
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return false;
+/// Whether an identity holds a role now. An empty identity is the caller. Any answer
+/// but a definite yes is false. Needs `"role:read"`.
+pub fn has_role(identity: &str, role: &str) -> bool {
+    let answer = unsafe {
+        host::host_governance_has_role(
+            identity.as_ptr(),
+            identity.len() as u32,
+            role.as_ptr(),
+            role.len() as u32,
+        )
+    };
+    answer == 1
+}
+
+/// The status word ("executing", "completed", "failed", ...) of an intent this
+/// contract submitted or is executing under. Any other intent is refused, whether or
+/// not it exists. Needs `"intent:read"`.
+pub fn get_intent_status(intent_id: &str) -> Result<String, Error> {
+    let mut out = vec![0u8; MAX_INTENT_ID_SIZE];
+    let len = unsafe {
+        host::host_governance_get_intent_status(
+            intent_id.as_ptr(),
+            intent_id.len() as u32,
+            out.as_mut_ptr(),
+            MAX_INTENT_ID_SIZE as u32,
+        )
+    };
+    text_answer(len, out)
+}
+
+/// The evidence bundle of an intent this contract submitted or is executing under, as
+/// JSON in the redacted form an operational reader gets. It is sealed when the intent
+/// has finished; until then this is refused. Needs `"evidence:read"`.
+pub fn get_evidence(intent_id: &str) -> Result<Vec<u8>, Error> {
+    let mut out = vec![0u8; MAX_OUTPUT_SIZE];
+    let len = unsafe {
+        host::host_governance_get_evidence(
+            intent_id.as_ptr(),
+            intent_id.len() as u32,
+            out.as_mut_ptr(),
+            MAX_OUTPUT_SIZE as u32,
+        )
+    };
+    bytes_answer(len, out)
+}
+
+/// A credential's state ("active", "revoked", ...), or None when there is no such
+/// credential. Needs `"credential:verify"`.
+pub fn credential_status(credential_id: &str) -> Option<String> {
+    let mut out = vec![0u8; MAX_INTENT_ID_SIZE];
+    let len = unsafe {
+        host::host_credential_status(
+            credential_id.as_ptr(),
+            credential_id.len() as u32,
+            out.as_mut_ptr(),
+        )
+    };
+    text_answer(len, out).ok()
+}
+
+/// Whether a credential is of `required_type` and not revoked, as JSON: `valid`,
+/// `credentialId`, `credentialType`, `state` and, when it is not valid, `reason`. Needs
+/// `"credential:verify"`.
+pub fn verify_credential(credential_id: &str, required_type: &str) -> Result<Vec<u8>, Error> {
+    let mut out = vec![0u8; MAX_OUTPUT_SIZE];
+    let len = unsafe {
+        host::host_verify_credential(
+            credential_id.as_ptr(),
+            credential_id.len() as u32,
+            required_type.as_ptr(),
+            required_type.len() as u32,
+            out.as_mut_ptr(),
+        )
+    };
+    bytes_answer(len, out)
+}
+
+/// Continue only when the approvals that authorised THIS execution include at least
+/// `threshold` distinct approvers in `role` (any role when it is empty) and are still
+/// valid; otherwise `Error::ApprovalRequired`.
+///
+/// It opens no approval and suspends nothing: approvals are collected before a step
+/// runs. Needs `"approval:read"`.
+pub fn require_approval(role: &str, threshold: u32) -> Result<(), Error> {
+    let answer = unsafe {
+        host::host_governance_require_approval(role.as_ptr(), role.len() as u32, threshold)
+    };
+    match answer {
+        1 => Ok(()),
+        0 => Err(Error::ApprovalRequired),
+        code => Err(Error::from_result_code(code).unwrap_or(Error::GovernanceError)),
     }
-    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// The bytes the host wrote, or the error its negative answer names.
+fn bytes_answer(len: i32, mut out: Vec<u8>) -> Result<Vec<u8>, Error> {
+    if len < 0 {
+        return Err(Error::from_result_code(len).unwrap_or(Error::GovernanceError));
+    }
+    out.truncate(len as usize);
+    Ok(out)
+}
+
+fn text_answer(len: i32, out: Vec<u8>) -> Result<String, Error> {
+    String::from_utf8(bytes_answer(len, out)?).map_err(|_| Error::DecodingError)
 }
 
 // =============================================================================
-// Refused by doctrine: a contract may not initiate a governance write
+// Writes: child intents
+// =============================================================================
+
+/// Create a governed object, as a CHILD INTENT (OBJECT_CREATE): answers the child
+/// intent's id. `fields_json` is the object's fields as a JSON object. Needs
+/// `"intent:submit"`, `"object:create"` and an object scope with write access to the type.
+pub fn create_object(obj_type: &str, fields_json: &[u8]) -> Result<String, Error> {
+    let mut out = vec![0u8; MAX_INTENT_ID_SIZE];
+    let len = unsafe {
+        host::host_governance_create_object(
+            obj_type.as_ptr(),
+            obj_type.len() as u32,
+            fields_json.as_ptr(),
+            fields_json.len() as u32,
+            out.as_mut_ptr(),
+            MAX_INTENT_ID_SIZE as u32,
+        )
+    };
+    text_answer(len, out)
+}
+
+/// Move a governed object to a new state, as a CHILD INTENT (OBJECT_TRANSITION):
+/// answers the child intent's id. Needs `"intent:submit"`, `"object:mutate"` and an
+/// object scope with write access to the type.
+pub fn transition_object(obj_type: &str, id: &str, new_state: &str) -> Result<String, Error> {
+    let mut out = vec![0u8; MAX_INTENT_ID_SIZE];
+    let len = unsafe {
+        host::host_governance_transition_object(
+            obj_type.as_ptr(),
+            obj_type.len() as u32,
+            id.as_ptr(),
+            id.len() as u32,
+            new_state.as_ptr(),
+            new_state.len() as u32,
+            out.as_mut_ptr(),
+            MAX_INTENT_ID_SIZE as u32,
+        )
+    };
+    text_answer(len, out)
+}
+
+/// Grant capabilities, as a CHILD INTENT (CAPABILITY_GRANT): answers the child intent's
+/// id. `target_scope` is the contract the grant is scoped to, or empty;
+/// `workflow_stage_scope` a stage name or `"*"`; `purpose` one of audit, compliance,
+/// operational, investigation, counterparty. Needs `"intent:submit"`,
+/// `"capability:grant"` and write scope on `capability_grant`.
+pub fn grant_capability(
+    grantee: &str,
+    capabilities: &[&str],
+    target_scope: &str,
+    workflow_stage_scope: &str,
+    purpose: &str,
+) -> Result<String, Error> {
+    let caps = capabilities.join(",");
+    let mut out = vec![0u8; MAX_INTENT_ID_SIZE];
+    let len = unsafe {
+        host::host_governance_grant_capability(
+            grantee.as_ptr(),
+            grantee.len() as u32,
+            caps.as_ptr(),
+            caps.len() as u32,
+            target_scope.as_ptr(),
+            target_scope.len() as u32,
+            workflow_stage_scope.as_ptr(),
+            workflow_stage_scope.len() as u32,
+            purpose.as_ptr(),
+            purpose.len() as u32,
+            out.as_mut_ptr(),
+            MAX_INTENT_ID_SIZE as u32,
+        )
+    };
+    text_answer(len, out)
+}
+
+// =============================================================================
+// Any other goal, and the writes with no typed form
 // =============================================================================
 //
 // Each of these keeps the name and the shape an author would reach for, so the
@@ -337,40 +472,6 @@ pub fn submit_intent(goal_type: &str, params_json: &[u8]) -> Result<String, Erro
 /// because a truncated intent id names a different intent, or none.
 const MAX_INTENT_ID_SIZE: usize = 512;
 
-/// Create a governed object. **Refused**: see [`AContractMayNotInitiateGovernance`].
-pub fn create_object(
-    _obj_type: &str,
-    _fields_json: impl AContractMayNotInitiateGovernance,
-) -> Result<String, Error> {
-    Err(Error::GovernanceError)
-}
-
-/// Transition an object's state. **Refused**: see [`AContractMayNotInitiateGovernance`].
-pub fn transition_object(
-    _obj_type: &str,
-    _id: &str,
-    _new_state: impl AContractMayNotInitiateGovernance,
-) -> Result<(), Error> {
-    Err(Error::GovernanceError)
-}
-
-/// Require an approval. **Refused**: see [`AContractMayNotInitiateGovernance`].
-pub fn require_approval(
-    _role: &str,
-    _threshold: impl AContractMayNotInitiateGovernance,
-) -> Result<(), Error> {
-    Err(Error::GovernanceError)
-}
-
-/// Grant a capability. **Refused**: see [`AContractMayNotInitiateGovernance`].
-pub fn grant_capability(
-    _grantee: &str,
-    _capabilities: &[&str],
-    _scope: impl AContractMayNotInitiateGovernance,
-) -> Result<String, Error> {
-    Err(Error::GovernanceError)
-}
-
 /// Revoke a capability grant. **Refused**: see [`AContractMayNotInitiateGovernance`].
 pub fn revoke_capability(_grant_id: impl AContractMayNotInitiateGovernance) -> Result<(), Error> {
     Err(Error::GovernanceError)
@@ -388,13 +489,6 @@ pub fn assign_role(
 // =============================================================================
 // Permitted but not served: reads the platform does not export yet
 // =============================================================================
-
-/// Read an intent's status. **Not served**: see [`ThePlatformDoesNotServeThisRead`].
-pub fn get_intent_status(
-    _intent_id: impl ThePlatformDoesNotServeThisRead,
-) -> Result<Vec<u8>, Error> {
-    Err(Error::GovernanceError)
-}
 
 /// Whether the approvals backing THE PLAN THIS CONTRACT IS EXECUTING UNDER are
 /// still valid.
@@ -467,16 +561,6 @@ pub fn evaluate_trust(
     Err(Error::GovernanceError)
 }
 
-/// Whether an identity holds a role. **Not served**.
-pub fn has_role(_identity: &str, _role: impl ThePlatformDoesNotServeThisRead) -> bool {
-    false
-}
-
-/// Read an intent's evidence. **Not served**.
-pub fn get_evidence(_intent_id: impl ThePlatformDoesNotServeThisRead) -> Result<Vec<u8>, Error> {
-    Err(Error::GovernanceError)
-}
-
 /// Ask the policy registry for a decision about THIS CONTRACT'S OWN scope.
 ///
 /// Returns the decision as JSON: `allowed`, `effect`, `matchedRule`, `stratum`
@@ -525,31 +609,6 @@ mod tests {
 
     // Matrix row A.ABI.GOVERNANCE.CONTRACTREADS.
 
-    /// `has_capability` is built on the grant list rather than on a host
-    /// function of its own, so the matching is THIS module's responsibility.
-    /// Quoting is what stops a prefix matching a longer capability — without it
-    /// a contract holding "storage:read_extended" would be read as holding
-    /// "storage:read", which is a strictly wider permission than it was granted.
-    #[test]
-    fn test_capability_matching_is_exact_not_a_prefix() {
-        let grants = br#"[{"capability":"storage:read_extended"},{"capability":"token:mint"}]"#;
-        assert!(contains(grants, b"\"token:mint\""));
-        assert!(contains(grants, b"\"storage:read_extended\""));
-        assert!(
-            !contains(grants, b"\"storage:read\""),
-            "a prefix matched a longer capability, which would read a narrower grant as a wider one"
-        );
-    }
-
-    #[test]
-    fn test_contains_handles_the_degenerate_cases() {
-        assert!(!contains(b"", b"x"));
-        assert!(!contains(b"abc", b""));
-        assert!(!contains(b"ab", b"abc"));
-        assert!(contains(b"abc", b"abc"));
-        assert!(contains(b"xabcx", b"abc"));
-    }
-
     /// Off-chain (no host), the read fails and `has_capability` must answer
     /// FALSE. A contract must never treat "I could not find out" as "yes".
     #[test]
@@ -558,6 +617,10 @@ mod tests {
             !has_capability("acc://alice.acme", "storage:read"),
             "a capability read that FAILED answered true; fail-closed is the only safe reading"
         );
+        assert!(!has_role("acc://alice.acme", "admin"));
+        assert!(require_approval("owner", 1).is_err());
+        assert!(credential_status("cred-1").is_none());
+        assert!(!crate::crypto::zkp_verify(b"{}"));
     }
 
     /// The refused wrappers still return an error when reached from host code,
@@ -572,17 +635,10 @@ mod tests {
         struct Unbounded;
         impl refusal_seal::Sealed for Unbounded {}
         impl ThisReadCannotBeBoundedToTheCallingContract for Unbounded {}
-        assert!(create_object("Policy", Anything).is_err());
-        assert!(transition_object("Policy", "p-1", Anything).is_err());
-        assert!(require_approval("owner", Anything).is_err());
-        assert!(grant_capability("acc://a.acme", &["storage:read"], Anything).is_err());
         assert!(revoke_capability(Anything).is_err());
         assert!(assign_role("acc://a.acme", "owner", Anything).is_err());
-        assert!(get_intent_status(Anything).is_err());
         assert!(get_trust_profile(Anything).is_err());
         assert!(evaluate_trust(Unbounded).is_err());
-        assert!(!has_role("acc://a.acme", Anything));
-        assert!(get_evidence(Anything).is_err());
     }
 
     /// serialize_call_goal is pure — it builds bytes and calls nothing — which
@@ -695,7 +751,10 @@ mod wire_shape_tests {
                 ));
             }
         }
-        for refused in decl["refusedKeys"].as_array().expect("refusedKeys is a list") {
+        for refused in decl["refusedKeys"]
+            .as_array()
+            .expect("refusedKeys is a list")
+        {
             let key = refused.as_str().expect("a refused key is a string");
             if params.get(key).is_some() {
                 problems.push(format!("{goal}: the node refuses the key {key:?} by name"));
@@ -714,14 +773,18 @@ mod wire_shape_tests {
             "a call goal naming its target `method` was not flagged: {problems:?}"
         );
         assert!(!shape_problems("CONTRACT_CALL", &json!({})).is_empty());
-        assert!(!shape_problems("CONTRACT_CALL", &json!({"contract": "  ", "function": "f"})).is_empty());
+        assert!(
+            !shape_problems("CONTRACT_CALL", &json!({"contract": "  ", "function": "f"}))
+                .is_empty()
+        );
         assert!(shape_problems("SEND_TOKENS", &json!({}))
             .iter()
             .any(|p| p.contains("not a goal")));
-        assert!(
-            !shape_problems("WORKFLOW_START", &json!({"definitionId": "d", "workflowId": "w"}))
-                .is_empty()
-        );
+        assert!(!shape_problems(
+            "WORKFLOW_START",
+            &json!({"definitionId": "d", "workflowId": "w"})
+        )
+        .is_empty());
         // The correct shape is not flagged, so the cases above prove something.
         assert!(shape_problems(
             "CONTRACT_CALL",

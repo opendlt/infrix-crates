@@ -109,7 +109,7 @@ pub fn generate_require_capability(cap: &str, input: &ItemFn) -> TokenStream {
 ///
 /// ```ignore
 /// pub fn withdraw(&mut self, amount: U256) -> Result<(), Error> {
-///     infrix_sdk::governance::require_approval("any", 2)?;
+///     infrix_sdk::governance::require_approval("", 2)?;
 ///     // original body
 /// }
 /// ```
@@ -122,7 +122,8 @@ pub fn generate_require_approval(
     let sig = &input.sig;
     let body = &input.block;
     let attrs: Vec<_> = input.attrs.iter().collect();
-    let role_str = role.unwrap_or("any");
+    // no role named: approvers in any role count
+    let role_str = role.unwrap_or("");
 
     quote! {
         #(#attrs)*
