@@ -2653,7 +2653,7 @@ pub mod l0 {
             )
         };
 
-        result != 0
+        result == 1
     }
 }
 
@@ -2810,7 +2810,7 @@ pub mod crypto {
                 public_key.as_ptr(),
             )
         };
-        result != 0
+        result == 1
     }
 
     /// Verify a secp256k1 ECDSA signature (r || s) over the SHA-256 of
@@ -2824,7 +2824,7 @@ pub mod crypto {
                 public_key.as_ptr(),
             )
         };
-        result != 0
+        result == 1
     }
 
     /// Recover the uncompressed secp256k1 public key (0x04 || x || y) that made a
@@ -2866,7 +2866,7 @@ pub mod crypto {
                 public_key.as_ptr(),
             )
         };
-        result != 0
+        result == 1
     }
 
     /// One piece of contract memory a multi-segment host function reads in place.
