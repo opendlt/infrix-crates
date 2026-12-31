@@ -84,6 +84,7 @@ fn environment() -> Result<(), Error> {
     let this: Address = env::self_address();
 
     let height: u64 = env::block_height();
+    let last: Option<Hash> = env::block_hash(height - 1); // one of the 256 blocks before this one, or None
     let left: u64 = env::gas_remaining();
 
     env::require(!caller.is_empty(), Error::Unauthorized)?; // answers the error: return it

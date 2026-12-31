@@ -1,309 +1,344 @@
 //! Sentient Contracts — Native awareness primitives for Infrix smart contracts.
 //!
-//! Provides access to native data feeds, consensus timestamps, and random
-//! seeds without external oracles. Contracts call `sentient::price("BTC/USD")`
-//! like calling `env::block_height()`.
+//! What a contract reads of its surroundings while it runs: the node's data
+//! feeds, how it has been called, what left it, and whether another contract is
+//! quarantined; and how it has the node call it later.
 //!
 //! # Example
 //!
 //! ```ignore
 //! use infrix_sdk::sentient;
 //!
-//! let (price, confidence, block) = sentient::price("BTC/USD");
-//! if confidence >= 90 && price > 50000_00 {
-//!     // BTC is above $50,000 with high confidence.
+//! let (price, confidence, _) = sentient::price("BTC/USD")?;
+//! if confidence >= 90 && price > 50_000_00 {
+//!     // Bitcoin is above $50,000, and the feed is confident of it.
 //! }
-//!
-//! let now = sentient::timestamp();
-//! let random = sentient::random_seed();
 //! ```
-use crate::alloc::string::{String, ToString};
+use crate::alloc::{string::String, vec::Vec};
+use crate::governance::push_json_string;
+use crate::temporal::{named_by, own_address, submit_act};
+use crate::Error;
 
-/// Result of a price feed query.
-pub struct PriceResult {
-    /// Price in cents (e.g., 6500000 = $65,000.00).
-    pub value: i64,
-    /// Confidence level (0–100).
-    pub confidence: u32,
-    /// Block height when the feed was last updated.
-    pub updated_at: u64,
-}
-
-/// Result of a generic feed query.
-pub struct FeedResult {
-    pub name: String,
-    pub value: i64,
-    pub confidence: f64,
-    pub updated_at: u64,
-    pub source: String,
-    pub unit: String,
-    pub found: bool,
-}
-
-/// Query the price of a trading pair (e.g., "BTC/USD").
-///
-/// Returns (price_cents, confidence_percent, updated_block).
-/// In WASM mode, calls the native `env::price` host function.
-///
-/// # Cost
-/// 10 gas (in-memory lookup).
-pub fn price(_pair: &str) -> (i64, u32, u64) {
-    // WASM: calls env::price(pair_ptr, pair_len) -> (i64, i32, u64)
-    (0, 0, 0)
-}
-
-/// Query a generic data feed by name.
-///
-/// Supports any registered feed: "BTC/USD", "UNIX_TIME", "GAS_PRICE", etc.
-///
-/// # Cost
-/// 10 gas.
-pub fn feed(_name: &str) -> FeedResult {
-    // WASM: calls env::feed(name_ptr, name_len, out_ptr) -> (len, error)
-    FeedResult {
-        name: _name.to_string(),
-        value: 0,
-        confidence: 0.0,
-        updated_at: 0,
-        source: String::new(),
-        unit: String::new(),
-        found: false,
+#[cfg(target_arch = "wasm32")]
+mod host_sentient {
+    #[link(wasm_import_module = "infrix")]
+    extern "C" {
+        /// The length of the reading written to `out_ptr`, -1 for a feed the node
+        /// does not hold, or a negated result code.
+        pub fn host_sentient_feed(
+            name_ptr: *const u8,
+            name_len: u32,
+            out_ptr: *mut u8,
+            out_cap: u32,
+        ) -> i32;
+        pub fn host_sentient_my_value_outflow(last_n_blocks: u64) -> i64;
+        /// 1, 0, or a negated result code.
+        pub fn host_sentient_is_quarantined(contract_ptr: *const u8, contract_len: u32) -> i32;
     }
 }
 
-/// Get the consensus-agreed Unix timestamp.
-///
-/// Unlike `env::block_time()` which may be manipulated by block proposers,
-/// this value is agreed upon by validator consensus via the UNIX_TIME feed.
-///
-/// # Cost
-/// 5 gas.
-pub fn timestamp() -> i64 {
-    // WASM: calls env::timestamp() -> i64
-    0
+#[cfg(not(target_arch = "wasm32"))]
+fn panic_native_surroundings_host(function: &str) -> ! {
+    panic!("{function}: a contract's surroundings are only available in the Infrix WASM runtime")
 }
 
-/// Get a deterministic random seed for the current block.
+// ---- Data Feeds ----
+
+/// What a data feed says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Feed {
+    /// The value, in [`unit`](Feed::unit). A price is in cents.
+    pub value: i64,
+    /// How confident the feed is of it, in millionths: 1,000,000 is certain.
+    pub confidence: u32,
+    /// The block the value was last set in.
+    pub updated_at: u64,
+    /// What the value counts, such as `cents` or `seconds`.
+    pub unit: String,
+    /// Where the value comes from, as the feed's record states it.
+    pub source: String,
+}
+
+/// Read a data feed of the node.
 ///
-/// The seed is derived from the block height via SHA-256 and is identical
-/// for all contracts in the same block. Suitable for on-chain randomness
-/// where front-running protection is not required.
+/// A feed answers only while it is fresh: each has a bound, in blocks, on the age
+/// of its last governed update.
+///
+/// # Errors
+///
+/// `Error::AccountNotFound` for a feed the node does not hold,
+/// `Error::InvalidState` for one that is not fresh, and `Error::Unauthorized` for
+/// one the node does not trust.
 ///
 /// # Cost
-/// 20 gas.
-pub fn random_seed() -> [u8; 32] {
-    // WASM: calls env::random_seed() -> [32]byte
-    [0u8; 32]
+/// 100 gas.
+pub fn feed(name: &str) -> Result<Feed, Error> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        // a feed's name, unit and source are short: this is room for any the node keeps
+        let mut packed = crate::alloc::vec![0u8; 1024];
+        let answer = unsafe {
+            host_sentient::host_sentient_feed(
+                name.as_ptr(),
+                name.len() as u32,
+                packed.as_mut_ptr(),
+                packed.len() as u32,
+            )
+        };
+        match answer {
+            -1 => Err(Error::AccountNotFound),
+            code if code < 0 => Err(Error::from_code(code.unsigned_abs())),
+            length => Ok(unpack_feed(&packed[..length as usize])),
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = name;
+        panic_native_surroundings_host("feed")
+    }
 }
+
+/// The answer the node packs: the value, the confidence and the block, then the
+/// unit and the source, each after its length; all little-endian.
+#[cfg(any(target_arch = "wasm32", test))]
+fn unpack_feed(packed: &[u8]) -> Feed {
+    fn take<const N: usize>(rest: &mut &[u8]) -> [u8; N] {
+        let (head, tail) = rest.split_at(N);
+        *rest = tail;
+        head.try_into().unwrap_or([0; N])
+    }
+    fn text(rest: &mut &[u8]) -> String {
+        let length = u32::from_le_bytes(take(rest)) as usize;
+        let (head, tail) = rest.split_at(length);
+        *rest = tail;
+        String::from_utf8_lossy(head).into_owned()
+    }
+    let mut rest = packed;
+    Feed {
+        value: i64::from_le_bytes(take(&mut rest)),
+        confidence: u32::from_le_bytes(take(&mut rest)),
+        updated_at: u64::from_le_bytes(take(&mut rest)),
+        unit: text(&mut rest),
+        source: text(&mut rest),
+    }
+}
+
+/// The price of a trading pair such as `BTC/USD`: in cents, with the feed's
+/// confidence in whole percent and the block it was last set in.
+///
+/// # Errors
+///
+/// As [`feed`]: a price that is not fresh is an error, never an old price.
+///
+/// # Cost
+/// 100 gas.
+pub fn price(pair: &str) -> Result<(i64, u32, u64), Error> {
+    let feed = feed(pair)?;
+    Ok((feed.value, feed.confidence / 10_000, feed.updated_at))
+}
+
+/// The time of the block this call is part of, in Unix seconds: the same for
+/// every node that runs the call.
+pub use crate::temporal::consensus_time as timestamp;
+
+pub use crate::env::random_seed;
 
 // ---- Self-Scheduling ----
 
-/// Schedule a one-time callback at a future block height.
-///
-/// The runtime guarantees execution at or after the target block.
-/// Returns a callback ID that can be used to cancel.
-///
-/// # Cost
-/// ~1000 gas.
-///
-/// # Example
+/// A contract schedules calls of itself: see [`temporal`](crate::temporal).
 ///
 /// ```ignore
-/// use infrix_sdk::sentient;
+/// use infrix_sdk::{env, sentient};
 ///
-/// // Execute "liquidation_check" in 10 blocks.
-/// let cb_id = sentient::schedule(current_block + 10, "liquidation_check", &[pool_id]);
+/// // Check the pool ten blocks from now, and every hundred blocks until cancelled.
+/// sentient::schedule(env::block_height() + 10, "liquidation_check", &[pool_id])?;
+/// let heartbeat = sentient::schedule_recurring(100, "heartbeat", &[], 0)?;
+/// sentient::cancel_schedule(&heartbeat)?;
 /// ```
-pub fn schedule(_target_block: u64, _function: &str, _args: &[u64]) -> u64 {
-    // WASM: calls env::schedule(target_block, fn_ptr, fn_len, args_ptr, args_len) -> u64
-    0
-}
-
-/// Schedule a recurring callback that fires every N blocks.
-///
-/// The callback re-enqueues automatically after each execution.
-/// Set `max_executions` to 0 for infinite repetition.
-///
-/// # Cost
-/// ~2000 gas.
-///
-/// # Example
-///
-/// ```ignore
-/// use infrix_sdk::sentient;
-///
-/// // Update price feed every 5 blocks, forever.
-/// let cb_id = sentient::schedule_recurring(5, "update_price", &[], 0);
-///
-/// // Heartbeat every 100 blocks, at most 1000 times.
-/// let hb_id = sentient::schedule_recurring(100, "heartbeat", &[], 1000);
-/// ```
-pub fn schedule_recurring(
-    _interval_blocks: u64,
-    _function: &str,
-    _args: &[u64],
-    _max_executions: u32,
-) -> u64 {
-    // WASM: calls env::schedule_recurring(interval, fn_ptr, fn_len, args_ptr, args_len, max) -> u64
-    0
-}
-
-/// Cancel a previously scheduled callback (one-time or recurring).
-///
-/// Returns true if the callback was found and cancelled.
-///
-/// # Cost
-/// ~100 gas.
-pub fn cancel_schedule(_callback_id: u64) -> bool {
-    // WASM: calls env::cancel_schedule(callback_id) -> bool
-    false
-}
+pub use crate::temporal::{cancel_schedule, schedule_at as schedule, schedule_recurring};
 
 // ---- Cross-Contract Event Subscriptions ----
 
-/// Subscribe to events emitted by another contract.
+/// Have the node call `handler` on this contract for each event `source_contract`
+/// emits under `event_name`. `"*"` for either means any.
 ///
-/// When `source_contract` emits an event matching `event_name`, the runtime
-/// calls `handler` on *this* contract. Use `"*"` for either parameter to
-/// match any source or any event name.
-///
-/// Returns a subscription ID that can be used to unsubscribe.
-///
-/// # Cost
-/// ~500 gas.
-///
-/// # Example
+/// The subscription is a governed act, submitted as a child intent; the manifest
+/// must declare `"intent:submit"`. Answers the id of the act, which is how
+/// [`remove_event_handler`] names the subscription.
 ///
 /// ```ignore
 /// use infrix_sdk::sentient;
 ///
-/// // React when the DEX pool emits a Swap event.
-/// let sub_id = sentient::on_event(
-///     "acc://dex.acme/pool",
-///     "ContractCalled:swap",
-///     "on_swap_detected",
-/// );
-///
-/// // Subscribe to all events from any contract.
-/// let global_id = sentient::on_event("*", "*", "on_any_event");
+/// let swaps = sentient::on_event("acc://dex.acme/pool", "ContractCalled:swap", "on_swap")?;
+/// sentient::remove_event_handler(&swaps)?;
 /// ```
-pub fn on_event(_source_contract: &str, _event_name: &str, _handler: &str) -> u64 {
-    // WASM: calls env::on_event(source_ptr, source_len, event_ptr, event_len, handler_ptr, handler_len) -> u64
-    0
+pub fn on_event(source_contract: &str, event_name: &str, handler: &str) -> Result<String, Error> {
+    let me = own_address()?;
+    let mut params = Vec::new();
+    for (key, value) in [
+        ("subscriberContract", me.as_str()),
+        ("sourceContract", source_contract),
+        ("eventName", event_name),
+        ("handlerFunction", handler),
+    ] {
+        params.push(if params.is_empty() { b'{' } else { b',' });
+        push_json_string(&mut params, key);
+        params.push(b':');
+        push_json_string(&mut params, value);
+    }
+    params.push(b'}');
+    submit_act("events", "subscribe", &params)
 }
 
-/// Remove an event subscription.
-///
-/// Returns true if the subscription was found and removed.
-///
-/// # Cost
-/// ~100 gas.
-pub fn remove_event_handler(_subscription_id: u64) -> bool {
-    // WASM: calls env::remove_event_handler(sub_id) -> bool
-    false
+/// End a subscription. `subscribed_by` is what [`on_event`] answered. Answers the
+/// id of the act that ended it.
+pub fn remove_event_handler(subscribed_by: &str) -> Result<String, Error> {
+    submit_act(
+        "events",
+        "unsubscribe",
+        &named_by("subscribedBy", subscribed_by),
+    )
 }
 
 // ---- Behavioral Self-Awareness ----
 
-/// Get this contract's call count in the last N blocks.
-///
-/// Useful for rate limiting and detecting anomalous activity spikes.
-///
-/// # Cost
-/// ~200 gas.
-///
-/// # Example
+/// How this contract was called: how often, by how many, for how much gas, and
+/// the last call that failed. See [`temporal`](crate::temporal).
 ///
 /// ```ignore
-/// use infrix_sdk::sentient;
+/// use infrix_sdk::{env, sentient};
 ///
-/// let calls = sentient::my_call_count(100);
-/// if calls > 500 {
-///     // Unusual activity — activate circuit breaker.
+/// if sentient::my_call_count(100) > 500 {
 ///     env::log("circuit breaker activated: too many calls");
 ///     return;
 /// }
+/// if let Some(failed) = sentient::my_last_error(100) {
+///     env::log(&failed.message);
+/// }
 /// ```
-pub fn my_call_count(_last_n_blocks: u64) -> u64 {
-    // WASM: calls env::my_call_count(last_n_blocks) -> u64
-    0
-}
+pub use crate::temporal::{
+    my_call_count, my_gas_total, my_last_error, my_unique_callers, CallError,
+};
 
-/// Get total gas consumed by this contract in the last N blocks.
+/// The value that left this contract in the last `last_n_blocks` blocks: every
+/// transfer the node made for it, the ones of this call included.
 ///
 /// # Cost
-/// ~300 gas.
-pub fn my_gas_total(_last_n_blocks: u64) -> u64 {
-    // WASM: calls env::my_gas_total(last_n_blocks) -> u64
-    0
-}
-
-/// Get the number of unique callers in the last N blocks.
-///
-/// Useful for detecting Sybil-like patterns or ensuring broad participation.
-///
-/// # Cost
-/// ~300 gas.
-pub fn my_unique_callers(_last_n_blocks: u64) -> u64 {
-    // WASM: calls env::my_unique_callers(last_n_blocks) -> u64
-    0
-}
-
-/// Get the total value transferred out of this contract in the last N blocks.
-///
-/// Critical for implementing circuit breakers that limit outflow velocity.
-///
-/// # Cost
-/// ~400 gas.
+/// 300 gas and 1 for each transfer in those blocks.
 ///
 /// # Example
 ///
 /// ```ignore
-/// use infrix_sdk::sentient;
+/// use infrix_sdk::{env, sentient};
 ///
-/// let outflow = sentient::my_value_outflow(50);
-/// if outflow > MAX_HOURLY_OUTFLOW {
+/// if sentient::my_value_outflow(50) > MAX_OUTFLOW {
 ///     env::log("circuit breaker: outflow limit exceeded");
 ///     return;
 /// }
 /// ```
-pub fn my_value_outflow(_last_n_blocks: u64) -> u64 {
-    // WASM: calls env::my_value_outflow(last_n_blocks) -> u64
-    0
-}
-
-/// Get the most recent error message for this contract.
-///
-/// Returns an empty string if no errors have occurred.
-///
-/// # Cost
-/// ~100 gas.
-pub fn my_last_error() -> String {
-    // WASM: calls env::my_last_error(out_ptr) -> (len, error)
-    String::new()
+pub fn my_value_outflow(last_n_blocks: u64) -> u64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let answer = unsafe { host_sentient::host_sentient_my_value_outflow(last_n_blocks) };
+        if answer < 0 {
+            panic!("my_value_outflow: error {answer}");
+        }
+        answer as u64
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = last_n_blocks;
+        panic_native_surroundings_host("my_value_outflow")
+    }
 }
 
 // ---- Quarantine Awareness ----
 
-/// Check if a contract is currently quarantined.
+/// Whether a contract is quarantined, so that this one can keep from calling it.
 ///
-/// Contracts can use this to avoid calling compromised dependencies.
-/// When a contract is quarantined, all its dependents receive warnings.
+/// # Errors
+///
+/// `Error::Unauthorized` for a contract this one may not read about, or that does
+/// not exist.
 ///
 /// # Cost
-/// ~50 gas.
+/// 500 gas.
 ///
 /// # Example
 ///
 /// ```ignore
-/// use infrix_sdk::sentient;
+/// use infrix_sdk::{env, sentient};
 ///
-/// if sentient::is_quarantined("acc://dex.acme/pool") {
-///     env::log("DEX pool is quarantined — aborting swap");
-///     return;
+/// if sentient::is_quarantined("acc://dex.acme/pool")? {
+///     env::log("the pool is quarantined: no swap");
+///     return Ok(());
 /// }
 /// ```
-pub fn is_quarantined(_contract_url: &str) -> bool {
-    // WASM: calls env::is_quarantined(url_ptr, url_len) -> bool
-    false
+pub fn is_quarantined(contract_url: &str) -> Result<bool, Error> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        match unsafe {
+            host_sentient::host_sentient_is_quarantined(
+                contract_url.as_ptr(),
+                contract_url.len() as u32,
+            )
+        } {
+            code if code < 0 => Err(Error::from_code(code.unsigned_abs())),
+            flagged => Ok(flagged != 0),
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = contract_url;
+        panic_native_surroundings_host("is_quarantined")
+    }
+}
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn a_feed_is_read_as_the_node_packs_it() {
+        // the bytes pkg/executor's TestAContractReadsAFeed holds the node to
+        let packed = [
+            0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x98, 0xe0, 0x0e, 0, 3, 0, 0, 0, 0, 1,
+            0, 0, //
+            5, 0, 0, 0, b'c', b'e', b'n', b't', b's', 8, 0, 0, 0, b'g', b'o', b'v', b'e', b'r',
+            b'n', b'e', b'd',
+        ];
+        let want = Feed {
+            value: -2,
+            confidence: 975_000,
+            updated_at: (1 << 40) + 3,
+            unit: "cents".into(),
+            source: "governed".into(),
+        };
+        assert_eq!(unpack_feed(&packed), want);
+    }
+
+    #[test]
+    fn a_contract_subscribes_itself_and_names_the_subscription_by_its_act() {
+        crate::host::set_self_address_for_test("acc://alice.acme/ledger");
+        let submitted = || {
+            let (goal, params) =
+                crate::host::last_intent_submission_for_test().expect("no act was submitted");
+            assert_eq!(goal, "SUBSYSTEM_ACTION");
+            serde_json::from_slice::<Value>(&params).expect("the parameter map is JSON")
+        };
+        // the native host refuses every intent: that is an error, never an id
+        assert!(on_event("acc://dex.acme/pool", "a \"swap\"", "on_swap").is_err());
+        assert_eq!(
+            submitted(),
+            json!({"subsystem": "events", "action": "subscribe", "params": {
+                "subscriberContract": "acc://alice.acme/ledger", "sourceContract": "acc://dex.acme/pool",
+                "eventName": "a \"swap\"", "handlerFunction": "on_swap"}})
+        );
+        assert!(remove_event_handler("intent-9").is_err());
+        assert_eq!(
+            submitted(),
+            json!({"subsystem": "events", "action": "unsubscribe", "params": {"subscribedBy": "intent-9"}})
+        );
+    }
 }
