@@ -3138,7 +3138,7 @@ pub mod crypto {
         Hash(output)
     }
 
-    /// Compute SHA3-256 (Keccak) hash
+    /// Compute SHA3-256 hash
     pub fn sha3_256(data: &[u8]) -> Hash {
         let mut output = [0u8; 32];
         unsafe {
