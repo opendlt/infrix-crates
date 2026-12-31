@@ -707,6 +707,12 @@ mod host {
             request_len: u32,
             output_ptr: *mut u8,
         ) -> i32;
+        pub fn host_zkp_disclosed_messages(
+            request_ptr: *const u8,
+            request_len: u32,
+            output_ptr: *mut u8,
+            output_cap: u32,
+        ) -> i32;
     }
 }
 
@@ -1082,6 +1088,15 @@ mod host {
         _request_ptr: *const u8,
         _request_len: u32,
         _output_ptr: *mut u8,
+    ) -> i32 {
+        -1
+    }
+
+    pub unsafe fn host_zkp_disclosed_messages(
+        _request_ptr: *const u8,
+        _request_len: u32,
+        _output_ptr: *mut u8,
+        _output_cap: u32,
     ) -> i32 {
         -1
     }
@@ -3427,6 +3442,66 @@ pub mod crypto {
         ran == 1 && output[0] == 1
     }
 
+    /// What a verified BBS+ proof discloses of the document its holder was given.
+    #[cfg(feature = "alloc")]
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Disclosure {
+        /// Each disclosed message with its place in the signed document, in the document's order.
+        pub messages: alloc::vec::Vec<(u32, [u8; 32])>,
+        /// How many messages of the document the holder kept back.
+        pub hidden: u32,
+    }
+
+    #[cfg(feature = "alloc")]
+    impl Disclosure {
+        /// The message at `index` of the signed document, or `None` when the holder kept it back.
+        pub fn message(&self, index: u32) -> Option<&[u8; 32]> {
+            let found = self.messages.iter().find(|(at, _)| *at == index);
+            found.map(|(_, message)| message)
+        }
+
+        pub(crate) fn read(answer: &[u8]) -> Option<Self> {
+            let number = |b: &[u8]| Some(u32::from_le_bytes(b.try_into().ok()?));
+            let entries = answer.get(4..)?.chunks_exact(36);
+            if !entries.remainder().is_empty() {
+                return None;
+            }
+            Some(Self {
+                hidden: number(&answer[..4])?,
+                messages: entries
+                    .map(|e| Some((number(&e[..4])?, e[4..].try_into().ok()?)))
+                    .collect::<Option<_>>()?,
+            })
+        }
+    }
+
+    /// Verify the BBS+ proof of a `bbs-proof` request (`zkp_verify`) and say which messages of the
+    /// signed document it discloses. A proof is spent once: ask this or `zkp_verify`, not both.
+    /// `InvalidArgument` is a request the node cannot read, `InvalidSignature` a proof that does not
+    /// verify. Needs the `"crypto:verify"` capability.
+    #[cfg(feature = "alloc")]
+    pub fn disclosed_messages(request_json: &[u8]) -> Result<Disclosure, Error> {
+        let mut buffer = alloc::vec![0u8; 1024];
+        loop {
+            let n = unsafe {
+                host::host_zkp_disclosed_messages(
+                    request_json.as_ptr(),
+                    request_json.len() as u32,
+                    buffer.as_mut_ptr(),
+                    buffer.len() as u32,
+                )
+            };
+            if n >= 0 {
+                return Disclosure::read(&buffer[..n as usize]).ok_or(Error::DecodingError);
+            }
+            if n != Error::BufferTooSmall.result_code() {
+                return Err(Error::from_code(n.unsigned_abs()));
+            }
+            let room = buffer.len() * 2; // an answer that does not fit spends nothing
+            buffer.resize(room, 0);
+        }
+    }
+
     /// Compute SHA-256 hash
     pub fn sha256(data: &[u8]) -> Hash {
         let mut output = [0u8; 32];
@@ -5438,6 +5513,27 @@ mod tests {
         assert_eq!(
             line(&"\u{20ac}".repeat(400)),
             format!("{}{place}", "\u{20ac}".repeat(266))
+        );
+    }
+
+    #[test]
+    fn a_disclosure_is_read_as_the_node_writes_it() {
+        let mut answer = vec![2, 0, 0, 0];
+        for (at, byte) in [(1u32, 7u8), (300, 9)] {
+            answer.extend_from_slice(&at.to_le_bytes());
+            answer.extend_from_slice(&[byte; 32]);
+        }
+        let read = crypto::Disclosure::read(&answer).expect("the node's own layout");
+        assert_eq!(read.hidden, 2);
+        assert_eq!(read.messages, [(1, [7; 32]), (300, [9; 32])]);
+        assert_eq!(read.message(300), Some(&[9; 32]));
+        assert_eq!(read.message(0), None);
+        for cut in [0, 3, 5, answer.len() - 1] {
+            assert_eq!(crypto::Disclosure::read(&answer[..cut]), None);
+        }
+        assert_eq!(
+            crypto::disclosed_messages(b"{}"),
+            Err(Error::InvalidArgument)
         );
     }
 
