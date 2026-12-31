@@ -89,6 +89,7 @@ fn environment() -> Result<(), Error> {
 
     env::require(!caller.is_empty(), Error::Unauthorized)?; // answers the error: return it
     env::assert(left > 1000, "too little gas left"); // fails the call with that message
+    env::log_at(env::LogLevel::Warn, "running low"); // read in the contract's log, also when the call fails
     // #endregion
     Ok(())
 }

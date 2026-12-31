@@ -70,6 +70,29 @@ use alloc::{
 
 // Re-export infrix_types at crate root so proc macro generated code
 // (which references `infrix_types::X`) can resolve through `use infrix_sdk::prelude::*`.
+/// Has a panic tell the node why the contract stopped, and where. The contract macro calls it before
+/// the contract runs; a contract built without `std` names its own handler (`env::report_panic`).
+#[doc(hidden)]
+pub fn report_panics() {
+    #[cfg(all(target_arch = "wasm32", feature = "std"))]
+    {
+        use core::sync::atomic::{AtomicBool, Ordering};
+        static SET: AtomicBool = AtomicBool::new(false);
+        if SET.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        std::panic::set_hook(std::boxed::Box::new(|info| {
+            let payload = info.payload();
+            let said = payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("panicked");
+            env::panicked(format_args!("{said}"), info.location())
+        }));
+    }
+}
+
 /// The dispatch ABI's guest allocator.
 ///
 /// # Why a contract must export this
@@ -245,6 +268,12 @@ mod host {
         pub fn host_env_owner(output_ptr: *mut u8) -> i32;
         pub fn host_env_block_height() -> u64;
         pub fn host_env_block_time() -> u64;
+        pub fn host_env_block_time_nanos() -> u64;
+        pub fn host_env_gas_price() -> u64;
+        pub fn host_env_tx_nonce() -> u64;
+        /// The length written, or a negated result code: BufferTooSmall when it is longer.
+        pub fn host_env_tx_data(output_ptr: *mut u8, output_cap: u32) -> i32;
+        pub fn host_env_return_data(output_ptr: *mut u8, output_cap: u32) -> i32;
         pub fn host_env_value(output_ptr: *mut u8) -> i32;
         pub fn host_env_gas_remaining() -> u64;
         pub fn host_env_tx_hash(output_ptr: *mut u8) -> i32;
@@ -533,6 +562,8 @@ mod host {
 
         // Utility
         pub fn host_log(msg_ptr: *const u8, msg_len: u32);
+        pub fn host_log_at(level: u32, msg_ptr: *const u8, msg_len: u32) -> i32;
+        pub fn host_panic(msg_ptr: *const u8, msg_len: u32) -> !;
         pub fn host_revert(msg_ptr: *const u8, msg_len: u32) -> !;
         pub fn host_assert(condition: i32, msg_ptr: *const u8, msg_len: u32);
 
@@ -818,6 +849,27 @@ mod host {
 
     pub unsafe fn host_env_block_time() -> u64 {
         1704067200 // 2024-01-01 00:00:00 UTC
+    }
+
+    pub unsafe fn host_env_block_time_nanos() -> u64 {
+        host_env_block_time() * 1_000_000_000
+    }
+
+    /// The native double runs a call of no act: no price, no number, no input, and no call made before.
+    pub unsafe fn host_env_gas_price() -> u64 {
+        0
+    }
+
+    pub unsafe fn host_env_tx_nonce() -> u64 {
+        0
+    }
+
+    pub unsafe fn host_env_tx_data(_output_ptr: *mut u8, _output_cap: u32) -> i32 {
+        0
+    }
+
+    pub unsafe fn host_env_return_data(_output_ptr: *mut u8, _output_cap: u32) -> i32 {
+        0
     }
 
     pub unsafe fn host_env_value(output_ptr: *mut u8) -> i32 {
@@ -1833,6 +1885,15 @@ mod host {
         }
     }
 
+    pub unsafe fn host_log_at(_level: u32, msg_ptr: *const u8, msg_len: u32) -> i32 {
+        host_log(msg_ptr, msg_len);
+        0
+    }
+
+    pub unsafe fn host_panic(msg_ptr: *const u8, msg_len: u32) -> ! {
+        host_revert(msg_ptr, msg_len)
+    }
+
     pub unsafe fn host_revert(msg_ptr: *const u8, msg_len: u32) -> ! {
         #[cfg(feature = "std")]
         {
@@ -2145,6 +2206,48 @@ pub mod env {
         unsafe { host::host_env_block_time() }
     }
 
+    /// The current block time in nanoseconds since the Unix epoch.
+    pub fn block_time_nanos() -> u64 {
+        unsafe { host::host_env_block_time_nanos() }
+    }
+
+    /// What one gas costs in this call's block at the normal priority, in thousandths of a credit.
+    pub fn gas_price() -> u64 {
+        unsafe { host::host_env_gas_price() }
+    }
+
+    /// The number of the governed act this call runs in: no other act of the node has it, and
+    /// later ones have higher ones. 0 in a preview.
+    pub fn tx_nonce() -> u64 {
+        unsafe { host::host_env_tx_nonce() }
+    }
+
+    /// The input of the call the act makes, the same in every contract it reaches: the bytes the
+    /// first contract was called with. A private call's is its sealed envelope.
+    #[cfg(feature = "alloc")]
+    pub fn tx_data() -> alloc::vec::Vec<u8> {
+        handed(|out, cap| unsafe { host::host_env_tx_data(out, cap) })
+    }
+
+    /// Data of any length the node hands over: read again with twice the room until it fits.
+    #[cfg(feature = "alloc")]
+    pub(crate) fn handed(read: impl Fn(*mut u8, u32) -> i32) -> alloc::vec::Vec<u8> {
+        let mut buffer = alloc::vec![0u8; 1024];
+        loop {
+            let n = read(buffer.as_mut_ptr(), buffer.len() as u32);
+            if n >= 0 {
+                buffer.truncate(n as usize);
+                return buffer;
+            }
+            assert!(
+                n == Error::BufferTooSmall.result_code(),
+                "the node refused the read: {n}"
+            );
+            let room = buffer.len() * 2;
+            buffer.resize(room, 0);
+        }
+    }
+
     /// The hash of the block at `height`: one of the 256 before this call's own. `None` for any
     /// other, and for one the node holds no record of.
     pub fn block_hash(height: u64) -> Option<Hash> {
@@ -2283,7 +2386,7 @@ pub mod env {
         buffer
     }
 
-    /// The transaction record as JSON: hash, origin, gasLimit, value.
+    /// The transaction record as JSON: hash, origin, nonce, gasLimit, value.
     #[cfg(feature = "alloc")]
     pub fn tx_info_json() -> alloc::vec::Vec<u8> {
         let mut buffer = alloc::vec![0u8; MAX_RECORD_SIZE];
@@ -2323,10 +2426,96 @@ pub mod env {
         }
     }
 
-    /// Log a message (for debugging)
+    /// Log a message at the info level. It is read in the contract's log
+    /// (`GET /v4/mission/contracts/{contract}/logs`), a call that failed included.
     pub fn log(msg: &str) {
         unsafe {
             host::host_log(msg.as_ptr(), msg.len() as u32);
+        }
+    }
+
+    /// How serious a message is. A node keeps messages down to the level its operator sets,
+    /// `Info` unless told otherwise.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[repr(u32)]
+    pub enum LogLevel {
+        Error = 1,
+        Warn = 2,
+        Info = 3,
+        Debug = 4,
+        Trace = 5,
+    }
+
+    /// Log a message at `level`. The call pays the same whether or not the node keeps messages at
+    /// that level.
+    pub fn log_at(level: LogLevel, msg: &str) {
+        let _ = unsafe { host::host_log_at(level as u32, msg.as_ptr(), msg.len() as u32) };
+    }
+
+    /// End the call for a fault in the contract itself. It is undone as `revert` undoes it, and the
+    /// message is also in the contract's log as an error. A Rust `panic!` in a `#[contract_impl]`
+    /// contract does the same, naming its file and line.
+    pub fn panic(msg: &str) -> ! {
+        unsafe { host::host_panic(msg.as_ptr(), msg.len() as u32) }
+    }
+
+    /// The panic handler of a contract built without `std`, which names its own: it tells the node
+    /// why the contract stopped, and where.
+    ///
+    /// ```ignore
+    /// #[panic_handler]
+    /// fn stopped(info: &core::panic::PanicInfo) -> ! {
+    ///     infrix_sdk::env::report_panic(info)
+    /// }
+    /// ```
+    pub fn report_panic(info: &core::panic::PanicInfo) -> ! {
+        panicked(format_args!("{}", info.message()), info.location())
+    }
+
+    pub(crate) fn panicked(said: core::fmt::Arguments, at: Option<&core::panic::Location>) -> ! {
+        let line = PanicLine::new(said, at);
+        unsafe { host::host_panic(line.text.as_ptr(), line.len as u32) }
+    }
+
+    /// Why a contract stopped and where, built without allocating: a contract may stop because it
+    /// is out of memory. A long reason is cut short, never its place.
+    pub(crate) struct PanicLine {
+        text: [u8; 1024],
+        len: usize,
+        room: usize,
+    }
+
+    impl PanicLine {
+        pub(crate) fn new(said: core::fmt::Arguments, at: Option<&core::panic::Location>) -> Self {
+            use core::fmt::Write;
+            let mut line = PanicLine {
+                text: [0; 1024],
+                len: 0,
+                room: 800,
+            };
+            let _ = line.write_fmt(said);
+            line.room = line.text.len();
+            if let Some(at) = at {
+                let _ = write!(line, " ({}:{}:{})", at.file(), at.line(), at.column());
+            }
+            line
+        }
+
+        #[cfg(test)]
+        pub(crate) fn as_bytes(&self) -> &[u8] {
+            &self.text[..self.len]
+        }
+    }
+
+    impl core::fmt::Write for PanicLine {
+        fn write_str(&mut self, s: &str) -> core::fmt::Result {
+            let mut n = s.len().min(self.room.saturating_sub(self.len));
+            while !s.is_char_boundary(n) {
+                n -= 1;
+            }
+            self.text[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
+            self.len += n;
+            Ok(())
         }
     }
 
@@ -3613,6 +3802,14 @@ pub mod calls {
             output.truncate(result as usize);
             Ok(output)
         }
+    }
+
+    /// What the last `call`, `call_into` or `delegate_call` answered: the contract's output, or, when
+    /// that contract ended the call itself (a revert, a failed assertion, a panic), the reason it
+    /// gave. Empty when it gave none, and after a call the node refused.
+    #[cfg(feature = "alloc")]
+    pub fn return_data() -> alloc::vec::Vec<u8> {
+        env::handed(|out, cap| unsafe { host::host_env_return_data(out, cap) })
     }
 
     /// Call another contract into a buffer
@@ -5222,6 +5419,43 @@ mod tests {
         let pubkey = [0u8; 48];
         assert!(!crypto::bls12_381_verify(msg, &sig, &pubkey),
             "bls12_381_verify must NOT return unconditional success in std/test mode (P0-003 — fail-closed)");
+    }
+
+    #[test]
+    fn a_panic_is_told_with_its_place_however_long_it_is() {
+        let at = core::panic::Location::caller();
+        let place = format!(" ({}:{}:{})", at.file(), at.line(), at.column());
+        let line = |said: &str| {
+            let line = env::PanicLine::new(format_args!("{said}"), Some(at));
+            String::from_utf8(line.as_bytes().to_vec()).expect("it is cut between characters")
+        };
+        assert_eq!(line("no owner"), format!("no owner{place}"));
+        assert_eq!(
+            line(&"x".repeat(5000)),
+            format!("{}{place}", "x".repeat(800))
+        );
+        // three bytes a character: 266 of them fit in 800
+        assert_eq!(
+            line(&"\u{20ac}".repeat(400)),
+            format!("{}{place}", "\u{20ac}".repeat(266))
+        );
+    }
+
+    #[test]
+    fn data_of_any_length_is_read_whole() {
+        let asked = core::cell::RefCell::new(Vec::new());
+        let long = env::handed(|out, cap| {
+            asked.borrow_mut().push(cap);
+            if cap < 5000 {
+                return Error::BufferTooSmall.result_code();
+            }
+            unsafe { core::ptr::write_bytes(out, 7, 5000) };
+            5000
+        });
+        assert_eq!(long, vec![7u8; 5000]);
+        assert_eq!(asked.into_inner(), [1024, 2048, 4096, 8192]);
+        assert!(std::panic::catch_unwind(|| env::handed(|_, _| -5)).is_err());
+        assert!(env::tx_data().is_empty() && calls::return_data().is_empty());
     }
 
     #[test]

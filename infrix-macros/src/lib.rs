@@ -1189,6 +1189,7 @@ fn generate_contract_impl(args: ContractImplArgs, input: ItemImpl) -> syn::Resul
         /// WASM entry point - called by the runtime
         #[no_mangle]
         pub extern "C" fn __infrix_call(input_ptr: *const u8, input_len: usize, output_ptr: *mut u8) -> i32 {
+            ::infrix_sdk::report_panics();
             // Safety: The runtime guarantees valid pointers
             let input = unsafe { core::slice::from_raw_parts(input_ptr, input_len) };
 
@@ -1955,6 +1956,7 @@ fn generate_infrix_test(input: ItemFn) -> syn::Result<TokenStream2> {
         // WASM export: discovered by `infrix test` CLI.
         #[no_mangle]
         #fn_vis extern "C" fn #wasm_export_name() -> i32 {
+            ::infrix_sdk::report_panics();
             let mut ctx = ::infrix_sdk::testing::TestContext::new();
             let inner = |ctx: &mut ::infrix_sdk::testing::TestContext| #fn_body;
             inner(&mut ctx);
@@ -2022,6 +2024,7 @@ fn generate_infrix_fuzz(input: ItemFn) -> syn::Result<TokenStream2> {
         // WASM export: called by `infrix test` CLI with random values.
         #[no_mangle]
         #fn_vis extern "C" fn #wasm_export_name(fuzz_input: i32) -> i32 {
+            ::infrix_sdk::report_panics();
             let mut ctx = ::infrix_sdk::testing::TestContext::new();
             let inner = |ctx: &mut ::infrix_sdk::testing::TestContext, value: i32| #fn_body;
             inner(&mut ctx, fuzz_input);
