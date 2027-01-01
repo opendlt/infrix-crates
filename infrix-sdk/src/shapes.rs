@@ -40,6 +40,8 @@ mod host_shapes {
         pub fn env_shape_active_since() -> i64;
         pub fn env_shape_time_in(name_ptr: *const u8, name_len: u32) -> i64;
         pub fn env_shape_history(count: i32, result_ptr: *mut u8) -> i32;
+        pub fn env_shape_params(result_ptr: *mut u8) -> i32;
+        pub fn env_shape_param_raw(name_ptr: *const u8, name_len: u32, result_ptr: *mut u8) -> i32;
     }
 }
 
@@ -185,6 +187,152 @@ pub fn param_u128(name: &str) -> u128 {
     }
 }
 
+/// The node's host buffer for env_shape_params and env_shape_param_raw: the host writes at most this many bytes of JSON.
+const SHAPE_PARAMS_MAX: usize = 4096;
+
+/// Returns one shape parameter of any type as JSON: `{"type":"u64_array","value":["1","2"]}`. A whole number is decimal
+/// text, bytes are 0x-hex, and a list is a list of these.
+///
+/// # Panics
+///
+/// Panics if the active shape declares no such parameter, or if its JSON is longer than 4096 bytes.
+pub fn param_json(name: &str) -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut buf = [0u8; SHAPE_PARAMS_MAX];
+        let len = unsafe {
+            host_shapes::env_shape_param_raw(name.as_ptr(), name.len() as u32, buf.as_mut_ptr())
+        };
+        if len < 0 {
+            panic!("shape_param_json({name}): error {len}");
+        }
+        String::from_utf8_lossy(&buf[..len as usize]).into_owned()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        panic_native_shape_host("param_json", Some(name))
+    }
+}
+
+/// Returns every parameter of the active shape as one JSON object, name to value, each value written as
+/// [`param_json`] writes it.
+///
+/// # Panics
+///
+/// Panics if the contract is not shape-shifting enabled, or if the JSON is longer than 4096 bytes: read each parameter by
+/// its name then.
+pub fn params_json() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut buf = [0u8; SHAPE_PARAMS_MAX];
+        let len = unsafe { host_shapes::env_shape_params(buf.as_mut_ptr()) };
+        if len < 0 {
+            panic!("shape_params_json: error {len}");
+        }
+        String::from_utf8_lossy(&buf[..len as usize]).into_owned()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = SHAPE_PARAMS_MAX;
+        panic_native_shape_host("params_json", None)
+    }
+}
+
+/// Returns an `i128` shape parameter by name.
+///
+/// # Panics
+///
+/// Panics if the parameter does not exist or is not an i128.
+pub fn param_i128(name: &str) -> i128 {
+    match texts(&param_json(name), "i128").first() {
+        Some(text) => number(name, text),
+        None => panic!("param_i128({name}): not an i128"),
+    }
+}
+
+/// Returns a `u64_array` shape parameter by name.
+///
+/// # Panics
+///
+/// Panics if the parameter does not exist or is not a u64_array.
+pub fn param_u64_array(name: &str) -> Vec<u64> {
+    list(name, "u64_array")
+        .iter()
+        .map(|text| number(name, text))
+        .collect()
+}
+
+/// Returns a `u128_array` shape parameter by name.
+///
+/// # Panics
+///
+/// Panics if the parameter does not exist or is not a u128_array.
+pub fn param_u128_array(name: &str) -> Vec<u128> {
+    list(name, "u128_array")
+        .iter()
+        .map(|text| number(name, text))
+        .collect()
+}
+
+/// Returns an `address_array` shape parameter by name.
+///
+/// # Panics
+///
+/// Panics if the parameter does not exist or is not an address_array.
+pub fn param_address_array(name: &str) -> Vec<String> {
+    list(name, "address_array")
+}
+
+fn number<T: core::str::FromStr>(name: &str, text: &str) -> T {
+    match text.parse() {
+        Ok(value) => value,
+        Err(_) => panic!("shape parameter {name}: {text} is out of range"),
+    }
+}
+
+fn list(name: &str, kind: &str) -> Vec<String> {
+    let json = param_json(name);
+    if !json.starts_with(&crate::alloc::format!("{{\"type\":\"{kind}\",\"value\":[")) {
+        panic!("shape parameter {name}: not a {kind}");
+    }
+    texts(&json, kind)
+}
+
+/// The texts of the value in `{"type":"<kind>","value":...}`; none when the parameter is of another type.
+fn texts(json: &str, kind: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let head = crate::alloc::format!("{{\"type\":\"{kind}\",\"value\":");
+    let Some(value) = json.strip_prefix(head.as_str()) else {
+        return out;
+    };
+    let mut text: Option<String> = None;
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        match (&mut text, c) {
+            (None, '"') => text = Some(String::new()),
+            (None, _) => {}
+            (Some(_), '"') => out.extend(text.take()),
+            (Some(t), '\\') => match chars.next() {
+                Some('u') => {
+                    let code = (0..4).fold(0, |n, _| {
+                        n * 16 + chars.next().and_then(|h| h.to_digit(16)).unwrap_or(0)
+                    });
+                    t.push(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER));
+                }
+                Some('n') => t.push('\n'),
+                Some('r') => t.push('\r'),
+                Some('t') => t.push('\t'),
+                Some('b') => t.push('\u{8}'),
+                Some('f') => t.push('\u{c}'),
+                Some(escaped) => t.push(escaped),
+                None => {}
+            },
+            (Some(t), c) => t.push(c),
+        }
+    }
+    out
+}
+
 /// Returns the block height at which the current shape was activated.
 pub fn active_since() -> u64 {
     #[cfg(target_arch = "wasm32")]
@@ -260,7 +408,39 @@ mod tests {
         assert!(std::panic::catch_unwind(|| param_string("model")).is_err());
         assert!(std::panic::catch_unwind(|| param_bytes("blob")).is_err());
         assert!(std::panic::catch_unwind(|| param_u128("limit")).is_err());
+        assert!(std::panic::catch_unwind(|| param_json("tiers")).is_err());
+        assert!(std::panic::catch_unwind(params_json).is_err());
+        assert!(std::panic::catch_unwind(|| param_i128("drift")).is_err());
+        assert!(std::panic::catch_unwind(|| param_u64_array("tiers")).is_err());
+        assert!(std::panic::catch_unwind(|| param_u128_array("caps")).is_err());
+        assert!(std::panic::catch_unwind(|| param_address_array("owners")).is_err());
         assert!(std::panic::catch_unwind(active_since).is_err());
         assert!(std::panic::catch_unwind(|| time_in("growth")).is_err());
+    }
+
+    #[test]
+    fn the_hosts_json_is_read_as_the_values_it_writes() {
+        let read = |json: &str, kind: &str| texts(json, kind);
+        assert_eq!(read(r#"{"type":"i128","value":"-5"}"#, "i128"), ["-5"]);
+        assert_eq!(
+            read(r#"{"type":"u64_array","value":["10","20"]}"#, "u64_array"),
+            ["10", "20"]
+        );
+        assert!(read(r#"{"type":"u64_array","value":[]}"#, "u64_array").is_empty());
+        assert!(read(r#"{"type":"u64","value":"7"}"#, "i128").is_empty());
+        assert_eq!(
+            read(
+                r#"{"type":"address_array","value":["acc://a.acme","b\"\\\u0041,"]}"#,
+                "address_array"
+            ),
+            ["acc://a.acme", "b\"\\A,"]
+        );
+        assert_eq!(
+            number::<i128>("drift", "-170141183460469231731687303715884105728"),
+            i128::MIN
+        );
+        assert!(
+            std::panic::catch_unwind(|| number::<u64>("tier", "18446744073709551616")).is_err()
+        );
     }
 }
