@@ -151,6 +151,16 @@ fn cryptography(
     // #endregion
 }
 
+fn disclosure(request_json: &[u8]) -> Result<(), Error> {
+    // #region disclosure
+    // the holder proves an issuer signed a document, and shows only the messages it chooses
+    let shown: crypto::Disclosure = crypto::disclosed_messages(request_json)?;
+    let country: &[u8; 32] = shown.message(2).ok_or(Error::InvalidInput)?; // None when the holder kept it back
+    let kept_back: u32 = shown.hidden;
+    // #endregion
+    Ok(())
+}
+
 fn cross_contract(token: &Address, owner: &Address) -> Result<(), Error> {
     // #region calls
     let mut args = [0u8; 256];
