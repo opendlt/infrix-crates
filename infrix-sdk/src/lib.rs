@@ -256,6 +256,16 @@ mod host {
         pub fn host_env_code_hash(url_ptr: *const u8, url_len: u32, output_ptr: *mut u8) -> i32;
         pub fn host_env_call_info(output_ptr: *mut u8) -> i32;
         pub fn host_env_tx_info(output_ptr: *mut u8) -> i32;
+        /// 32 once the hash is written, or 0 for a block this call can read no hash of.
+        pub fn host_env_block_hash(height: u64, output_ptr: *mut u8) -> i32;
+        /// 32 once the hash is written, or 0 in the first block.
+        pub fn host_env_prev_block_hash(output_ptr: *mut u8) -> i32;
+        pub fn host_env_random_seed(output_ptr: *mut u8) -> i32;
+        pub fn host_env_block_gas_limit() -> u64;
+        /// The length written, or a negated result code.
+        pub fn host_env_block_info(output_ptr: *mut u8, output_cap: u32) -> i32;
+        pub fn host_env_block_proposer(output_ptr: *mut u8, output_cap: u32) -> i32;
+        pub fn host_env_chain_id(output_ptr: *mut u8, output_cap: u32) -> i32;
         pub fn host_authority_signers(
             url_ptr: *const u8,
             url_len: u32,
@@ -1067,6 +1077,40 @@ mod host {
     pub unsafe fn host_env_tx_info(_output_ptr: *mut u8) -> i32 {
         0
     }
+
+    /// The native double runs in the first block: there is none before it.
+    pub unsafe fn host_env_block_hash(_height: u64, _output_ptr: *mut u8) -> i32 {
+        0
+    }
+
+    pub unsafe fn host_env_prev_block_hash(_output_ptr: *mut u8) -> i32 {
+        0
+    }
+
+    pub unsafe fn host_env_random_seed(_output_ptr: *mut u8) -> i32 {
+        panic_native_block("random_seed")
+    }
+
+    pub unsafe fn host_env_block_gas_limit() -> u64 {
+        panic_native_block("block_gas_limit")
+    }
+
+    pub unsafe fn host_env_block_info(_output_ptr: *mut u8, _output_cap: u32) -> i32 {
+        panic_native_block("block_info_json")
+    }
+
+    pub unsafe fn host_env_block_proposer(_output_ptr: *mut u8, _output_cap: u32) -> i32 {
+        panic_native_block("block_proposer")
+    }
+
+    pub unsafe fn host_env_chain_id(_output_ptr: *mut u8, _output_cap: u32) -> i32 {
+        panic_native_block("chain_id")
+    }
+
+    fn panic_native_block(function: &str) -> ! {
+        panic!("{function}: a block's record is only available in the Infrix WASM runtime")
+    }
+
     /// The native double holds no accounts: AccountNotFound.
     pub unsafe fn host_authority_signers(
         _url_ptr: *const u8,
@@ -2099,6 +2143,71 @@ pub mod env {
     /// Get the current block timestamp (Unix seconds)
     pub fn block_time() -> u64 {
         unsafe { host::host_env_block_time() }
+    }
+
+    /// The hash of the block at `height`: one of the 256 before this call's own. `None` for any
+    /// other, and for one the node holds no record of.
+    pub fn block_hash(height: u64) -> Option<Hash> {
+        let mut buffer = [0u8; 32];
+        let n = unsafe { host::host_env_block_hash(height, buffer.as_mut_ptr()) };
+        (n == 32).then_some(Hash(buffer))
+    }
+
+    /// The hash of the block before this call's own, or `None` in the first block.
+    pub fn prev_block_hash() -> Option<Hash> {
+        let mut buffer = [0u8; 32];
+        let n = unsafe { host::host_env_prev_block_hash(buffer.as_mut_ptr()) };
+        (n == 32).then_some(Hash(buffer))
+    }
+
+    /// 32 bytes that differ for every block, transaction and contract, and are the same every
+    /// time this call asks. They are derived from values known before the call runs, so whoever
+    /// submits it can work them out first: do not let them decide who wins something of value.
+    pub fn random_seed() -> [u8; 32] {
+        let mut seed = [0u8; 32];
+        let _ = unsafe { host::host_env_random_seed(seed.as_mut_ptr()) };
+        seed
+    }
+
+    /// The block gas capacity governance had declared when this call's block closed, or `None` while
+    /// it has declared none. The node measures its congestion against it; no block is stopped at it.
+    pub fn block_gas_limit() -> Option<u64> {
+        match unsafe { host::host_env_block_gas_limit() } {
+            0 => None,
+            capacity => Some(capacity),
+        }
+    }
+
+    /// The identity that closed this call's block.
+    #[cfg(feature = "alloc")]
+    pub fn block_proposer() -> Address {
+        Address::from_str(&block_text(|out, cap| unsafe {
+            host::host_env_block_proposer(out, cap)
+        }))
+        .unwrap_or_default()
+    }
+
+    /// The Accumulate network the node anchors to, such as `Kermit`.
+    #[cfg(feature = "alloc")]
+    pub fn chain_id() -> alloc::string::String {
+        block_text(|out, cap| unsafe { host::host_env_chain_id(out, cap) })
+    }
+
+    /// This call's block as JSON: height, time (Unix seconds), hash, prevHash, proposer, chainId,
+    /// gasLimit.
+    #[cfg(feature = "alloc")]
+    pub fn block_info_json() -> alloc::vec::Vec<u8> {
+        block_text(|out, cap| unsafe { host::host_env_block_info(out, cap) }).into_bytes()
+    }
+
+    /// A text of this call's block, which always fits: a refusal is a fault, never an empty answer.
+    #[cfg(feature = "alloc")]
+    fn block_text(read: impl Fn(*mut u8, u32) -> i32) -> alloc::string::String {
+        let mut buffer = alloc::vec![0u8; MAX_RECORD_SIZE];
+        let n = read(buffer.as_mut_ptr(), buffer.len() as u32);
+        assert!(n >= 0, "the node refused a read of the block: {n}");
+        buffer.truncate(n as usize);
+        alloc::string::String::from_utf8(buffer).expect("the node's text is UTF-8")
     }
 
     /// Get the value (tokens) sent with the call
